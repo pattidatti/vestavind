@@ -1,0 +1,118 @@
+import Phaser from "phaser";
+import { TILE_SIZE } from "../config";
+
+export class BootScene extends Phaser.Scene {
+  constructor() {
+    super({ key: "BootScene" });
+  }
+
+  preload() {
+    // Generate placeholder textures programmatically
+    this.createPlaceholderTextures();
+
+    // Show loading text
+    const { width, height } = this.scale;
+    const text = this.add.text(width / 2, height / 2, "Laster Vestavind...", {
+      fontSize: "24px",
+      color: "#c4a882",
+      fontFamily: "monospace",
+    });
+    text.setOrigin(0.5);
+  }
+
+  create() {
+    this.scene.start("WorldScene");
+  }
+
+  private createPlaceholderTextures() {
+    // Water tile
+    const waterGfx = this.make.graphics({ x: 0, y: 0 });
+    waterGfx.fillStyle(0x1a3a5c);
+    waterGfx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+    waterGfx.fillStyle(0x1e4470);
+    waterGfx.fillRect(0, 4, TILE_SIZE, 2);
+    waterGfx.fillRect(4, 10, TILE_SIZE - 4, 2);
+    waterGfx.generateTexture("water", TILE_SIZE, TILE_SIZE);
+    waterGfx.destroy();
+
+    // Deep water tile
+    const deepGfx = this.make.graphics({ x: 0, y: 0 });
+    deepGfx.fillStyle(0x0e2a45);
+    deepGfx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+    deepGfx.fillStyle(0x122f4d);
+    deepGfx.fillRect(2, 6, TILE_SIZE - 4, 2);
+    deepGfx.generateTexture("deep_water", TILE_SIZE, TILE_SIZE);
+    deepGfx.destroy();
+
+    // Land tile
+    const landGfx = this.make.graphics({ x: 0, y: 0 });
+    landGfx.fillStyle(0x4a7a3b);
+    landGfx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+    landGfx.fillStyle(0x3d6b30);
+    landGfx.fillRect(2, 2, 3, 3);
+    landGfx.fillRect(10, 8, 4, 3);
+    landGfx.generateTexture("land", TILE_SIZE, TILE_SIZE);
+    landGfx.destroy();
+
+    // Coast/beach tile
+    const coastGfx = this.make.graphics({ x: 0, y: 0 });
+    coastGfx.fillStyle(0xc4a882);
+    coastGfx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+    coastGfx.fillStyle(0xb89b74);
+    coastGfx.fillRect(0, 12, TILE_SIZE, 4);
+    coastGfx.generateTexture("coast", TILE_SIZE, TILE_SIZE);
+    coastGfx.destroy();
+
+    // Mountain tile
+    const mtnGfx = this.make.graphics({ x: 0, y: 0 });
+    mtnGfx.fillStyle(0x4a7a3b);
+    mtnGfx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+    mtnGfx.fillStyle(0x888888);
+    mtnGfx.fillTriangle(8, 2, 2, 14, 14, 14);
+    mtnGfx.fillStyle(0xaaaaaa);
+    mtnGfx.fillTriangle(8, 2, 5, 8, 11, 8);
+    mtnGfx.generateTexture("mountain", TILE_SIZE, TILE_SIZE);
+    mtnGfx.destroy();
+
+    // Ship sprite (16x16 pixel ship facing up)
+    const shipGfx = this.make.graphics({ x: 0, y: 0 });
+    // Hull
+    shipGfx.fillStyle(0x8b6914);
+    shipGfx.fillRect(6, 4, 4, 10);
+    shipGfx.fillRect(5, 6, 6, 6);
+    // Mast
+    shipGfx.fillStyle(0x654321);
+    shipGfx.fillRect(7, 2, 2, 12);
+    // Sail
+    shipGfx.fillStyle(0xf5f5dc);
+    shipGfx.fillRect(4, 3, 3, 6);
+    shipGfx.fillRect(9, 3, 3, 6);
+    shipGfx.generateTexture("ship", TILE_SIZE, TILE_SIZE);
+    shipGfx.destroy();
+
+    // City marker
+    const cityGfx = this.make.graphics({ x: 0, y: 0 });
+    cityGfx.fillStyle(0xd4a44a);
+    cityGfx.fillRect(4, 4, 8, 8);
+    cityGfx.fillStyle(0xc4943a);
+    cityGfx.fillRect(6, 2, 4, 2);
+    cityGfx.fillStyle(0xe4b45a);
+    cityGfx.fillRect(6, 6, 4, 4);
+    cityGfx.generateTexture("city", TILE_SIZE, TILE_SIZE);
+    cityGfx.destroy();
+
+    // Fog tile (dark overlay)
+    const fogGfx = this.make.graphics({ x: 0, y: 0 });
+    fogGfx.fillStyle(0x0a1628);
+    fogGfx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
+    fogGfx.generateTexture("fog", TILE_SIZE, TILE_SIZE);
+    fogGfx.destroy();
+
+    // Wind arrow
+    const windGfx = this.make.graphics({ x: 0, y: 0 });
+    windGfx.fillStyle(0xffffff);
+    windGfx.fillTriangle(8, 0, 2, 12, 14, 12);
+    windGfx.generateTexture("wind_arrow", TILE_SIZE, TILE_SIZE);
+    windGfx.destroy();
+  }
+}

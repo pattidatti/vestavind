@@ -57,9 +57,14 @@ export class WorldScene extends Phaser.Scene {
     // Create cities
     this.createCities();
 
-    // Create ship
+    // Create ship — ensure it spawns on water, not land
     const state = getState();
-    this.ship = this.add.sprite(state.playerX, state.playerY, "ship");
+    const spawnTileX = Math.floor(state.playerX / TILE_SIZE);
+    const spawnTileY = Math.floor(state.playerY / TILE_SIZE);
+    const waterPos = this.findWaterPosition(spawnTileX, spawnTileY);
+    const spawnPixelX = waterPos.x * TILE_SIZE + TILE_SIZE / 2;
+    const spawnPixelY = waterPos.y * TILE_SIZE + TILE_SIZE / 2;
+    this.ship = this.add.sprite(spawnPixelX, spawnPixelY, "ship");
     this.ship.setDepth(10);
     this.entityLayer.add(this.ship);
 
@@ -175,6 +180,35 @@ export class WorldScene extends Phaser.Scene {
       this.entityLayer.add(label);
       this.cityLabels.set(city.id, label);
     }
+  }
+
+  private findWaterPosition(
+    x: number,
+    y: number
+  ): { x: number; y: number } {
+    // If already on water, use as-is
+    if (
+      x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT &&
+      (this.mapData[y][x] === 0 || this.mapData[y][x] === 1)
+    ) {
+      return { x, y };
+    }
+    // Search outward for nearest water tile (shallow water preferred for realism)
+    for (let r = 1; r < 20; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (
+            nx >= 0 && nx < MAP_WIDTH && ny >= 0 && ny < MAP_HEIGHT &&
+            (this.mapData[ny][nx] === 1 || this.mapData[ny][nx] === 0)
+          ) {
+            return { x: nx, y: ny };
+          }
+        }
+      }
+    }
+    return { x, y };
   }
 
   private findCoastalPosition(

@@ -85,8 +85,8 @@ export class BootScene extends Phaser.Scene {
     shipGfx.fillRect(7, 2, 2, 12);
     // Sail
     shipGfx.fillStyle(0xf5f5dc);
-    shipGfx.fillRect(4, 3, 3, 6);
-    shipGfx.fillRect(9, 3, 3, 6);
+    shipGfx.fillRect(4, 7, 3, 6);
+    shipGfx.fillRect(9, 7, 3, 6);
     shipGfx.generateTexture("ship", TILE_SIZE, TILE_SIZE);
     shipGfx.destroy();
 

@@ -77,6 +77,7 @@ export interface GameState {
 }
 
 let notifCounter = 0;
+const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 
 export const SHIP_UPGRADES: ShipUpgrade[] = [
   {
@@ -457,6 +458,8 @@ export function loadGame(): boolean {
 }
 
 export function resetGame() {
+  for (const t of activeTimers) clearTimeout(t);
+  activeTimers.clear();
   state = { ...INITIAL_STATE, cargo: [], factionReputation: { ...INITIAL_STATE.factionReputation } };
   localStorage.removeItem("vestavind_save");
   notifyListeners();
@@ -467,11 +470,13 @@ export function addNotification(message: string, type: GameNotification["type"] 
   setState({
     notifications: [...state.notifications, { id, message, type }],
   });
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    activeTimers.delete(timer);
     setState({
       notifications: state.notifications.filter((n) => n.id !== id),
     });
   }, 3000);
+  activeTimers.add(timer);
 }
 
 export function addFloatingText(text: string, color: FloatingText["color"]) {
@@ -479,11 +484,13 @@ export function addFloatingText(text: string, color: FloatingText["color"]) {
   setState({
     floatingTexts: [...state.floatingTexts, { id, text, color }],
   });
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    activeTimers.delete(timer);
     setState({
       floatingTexts: state.floatingTexts.filter((f) => f.id !== id),
     });
   }, 1500);
+  activeTimers.add(timer);
 }
 
 /** #15: Update storm state */

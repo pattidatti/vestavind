@@ -158,7 +158,7 @@ function CargoPanel({ state, onClose }: { state: ReturnType<typeof useGameState>
     <div className="pointer-events-auto absolute top-10 left-4 w-64 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl">
       <div className="px-3 py-2 border-b border-amber-900/40 flex justify-between items-center">
         <span className="text-amber-200 text-xs font-bold">Last ({cargoWeight}/{state.cargoCapacity})</span>
-        <button onClick={onClose} className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
+        <button onClick={onClose} aria-label="Lukk" className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
       </div>
       <div className="p-2">
         {state.cargo.length === 0 ? (
@@ -188,7 +188,7 @@ function CityMapPanel({ state, onClose }: { state: ReturnType<typeof useGameStat
     <div className="pointer-events-auto absolute top-10 right-4 w-80 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl max-h-[calc(100vh-5rem)] overflow-y-auto">
       <div className="px-3 py-2 border-b border-amber-900/40 flex justify-between items-center">
         <span className="text-amber-200 text-xs font-bold">Oppdagede byer</span>
-        <button onClick={onClose} className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
+        <button onClick={onClose} aria-label="Lukk" className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
       </div>
       <div className="p-2 space-y-1">
         {discovered.length === 0 ? (
@@ -253,7 +253,7 @@ function TradeLogPanel({ state, onClose }: { state: ReturnType<typeof useGameSta
     <div className="pointer-events-auto absolute top-10 right-4 w-72 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl max-h-[calc(100vh-5rem)] overflow-y-auto">
       <div className="px-3 py-2 border-b border-amber-900/40 flex justify-between items-center">
         <span className="text-amber-200 text-xs font-bold">Handelslogg</span>
-        <button onClick={onClose} className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
+        <button onClick={onClose} aria-label="Lukk" className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
       </div>
       <div className="p-2">
         {state.tradeLog.length === 0 ? (
@@ -284,7 +284,7 @@ function ContractsPanel({ state, onClose }: { state: ReturnType<typeof useGameSt
     <div className="pointer-events-auto absolute top-10 right-4 w-72 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl">
       <div className="px-3 py-2 border-b border-amber-900/40 flex justify-between items-center">
         <span className="text-amber-200 text-xs font-bold">Kontrakter</span>
-        <button onClick={onClose} className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
+        <button onClick={onClose} aria-label="Lukk" className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
       </div>
       <div className="p-2">
         {state.contracts.length === 0 ? (

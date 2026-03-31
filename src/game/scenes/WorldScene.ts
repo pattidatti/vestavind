@@ -485,6 +485,10 @@ export class WorldScene extends Phaser.Scene {
     if (this.contractTimer > 60000) { // Every 60 seconds
       this.contractTimer = 0;
       generateContract(CITIES);
+    }
+
+    // Check expired contracts every 10 seconds
+    if (this.contractTimer % 10000 < delta) {
       cleanExpiredContracts();
     }
 
@@ -560,6 +564,8 @@ export class WorldScene extends Phaser.Scene {
       tileY < MAP_HEIGHT
     ) {
       const terrain = this.mapData[tileY][tileX];
+      this.collisionCooldown = Math.max(0, this.collisionCooldown - delta);
+
       if (terrain === 0 || terrain === 1) {
         this.ship.setPosition(newX, newY);
 
@@ -568,7 +574,6 @@ export class WorldScene extends Phaser.Scene {
         this.wakeEmitter.setPosition(this.ship.x, this.ship.y);
       } else {
         // #8: Collision damage + screen shake
-        this.collisionCooldown -= delta;
         if (this.collisionCooldown <= 0) {
           this.cameras.main.shake(80, 0.003);
           this.collisionCooldown = 300;

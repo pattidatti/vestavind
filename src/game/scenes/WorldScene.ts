@@ -10,7 +10,18 @@ import type { CityData } from "../data/cities";
 import { TILE_SIZE } from "../config";
 import { WindSystem } from "../systems/WindSystem";
 import { FogOfWar } from "../systems/FogOfWar";
-import { getState, setState, saveGame, addNotification } from "../GameState";
+import {
+  getState,
+  setState,
+  saveGame,
+  addNotification,
+  applyCollisionDamage,
+  updateStorm,
+  generateContract,
+  cleanExpiredContracts,
+  getCityPrice,
+} from "../GameState";
+import { ITEMS } from "../data/items";
 
 const TERRAIN_TEXTURES: Record<TerrainType, string> = {
   0: "deep_water",
@@ -41,6 +52,29 @@ export class WorldScene extends Phaser.Scene {
   private oceanTime: number = 0;
   private waterSprites: Phaser.GameObjects.Sprite[] = [];
   private collisionCooldown: number = 0;
+
+  // #3: Cache fog position
+  private lastFogTileX: number = -1;
+  private lastFogTileY: number = -1;
+
+  // #7: Wind particles
+  private windParticles!: Phaser.GameObjects.Particles.ParticleEmitter;
+
+  // #18: Ship bob animation
+  private shipBobTime: number = 0;
+
+  // #19: City arrival tracking
+  private lastNearCity: string | null = null;
+
+  // #13: Contract generation timer
+  private contractTimer: number = 0;
+
+  // #20: Tutorial state
+  private tutorialStep: number = 0;
+  private tutorialShown: boolean = false;
+
+  // #15: Storm visual overlay
+  private stormOverlay!: Phaser.GameObjects.Rectangle;
 
   constructor() {
     super({ key: "WorldScene" });
@@ -83,6 +117,29 @@ export class WorldScene extends Phaser.Scene {
     });
     this.wakeEmitter.setDepth(9);
     this.entityLayer.add(this.wakeEmitter);
+
+    // #7: Wind particles on water
+    this.windParticles = this.add.particles(0, 0, "wake_particle", {
+      speed: { min: 20, max: 40 },
+      scale: { start: 0.3, end: 0 },
+      alpha: { start: 0.2, end: 0 },
+      lifespan: 1500,
+      frequency: 200,
+      emitting: true,
+      tint: 0x88bbdd,
+    });
+    this.windParticles.setDepth(1);
+    this.entityLayer.add(this.windParticles);
+
+    // #15: Storm overlay
+    this.stormOverlay = this.add.rectangle(
+      0, 0,
+      MAP_WIDTH * TILE_SIZE * 2,
+      MAP_HEIGHT * TILE_SIZE * 2,
+      0x000022, 0
+    );
+    this.stormOverlay.setDepth(45);
+    this.stormOverlay.setScrollFactor(0);
 
     // Systems
     this.windSystem = new WindSystem();
@@ -139,6 +196,14 @@ export class WorldScene extends Phaser.Scene {
 
     this.updateWindHudPosition();
     this.scale.on("resize", () => this.updateWindHudPosition());
+
+    // #20: Start tutorial for new games
+    if (state.discoveredCities.length === 0 && state.cargo.length === 0) {
+      this.tutorialStep = 0;
+      this.showTutorialStep();
+    } else {
+      this.tutorialShown = true;
+    }
   }
 
   private updateWindHudPosition() {
@@ -148,8 +213,6 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private renderTerrain() {
-    // Only render visible chunks for performance
-    // For now render all — optimize later with chunking
     for (let y = 0; y < MAP_HEIGHT; y++) {
       for (let x = 0; x < MAP_WIDTH; x++) {
         const terrain = this.mapData[y][x];
@@ -160,7 +223,6 @@ export class WorldScene extends Phaser.Scene {
           texture
         );
         this.terrainLayer.add(tile);
-        // Collect shallow water tiles for ocean animation
         if (terrain === 1) {
           this.waterSprites.push(tile);
         }
@@ -170,7 +232,6 @@ export class WorldScene extends Phaser.Scene {
 
   private createCities() {
     for (const city of CITIES) {
-      // Find nearest water tile for city placement
       const pos = this.findCoastalPosition(city.x, city.y);
 
       const sprite = this.add.sprite(
@@ -207,14 +268,12 @@ export class WorldScene extends Phaser.Scene {
     x: number,
     y: number
   ): { x: number; y: number } {
-    // If already on water, use as-is
     if (
       x >= 0 && x < MAP_WIDTH && y >= 0 && y < MAP_HEIGHT &&
       (this.mapData[y][x] === 0 || this.mapData[y][x] === 1)
     ) {
       return { x, y };
     }
-    // Search outward for nearest water tile (shallow water preferred for realism)
     for (let r = 1; r < 20; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
@@ -236,7 +295,6 @@ export class WorldScene extends Phaser.Scene {
     x: number,
     y: number
   ): { x: number; y: number } {
-    // Search for nearest coast/beach tile to the desired position
     for (let r = 0; r < 10; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
@@ -274,8 +332,14 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private revealFog() {
-    const tileX = this.ship.x / TILE_SIZE;
-    const tileY = this.ship.y / TILE_SIZE;
+    const tileX = Math.floor(this.ship.x / TILE_SIZE);
+    const tileY = Math.floor(this.ship.y / TILE_SIZE);
+
+    // #3: Only reveal if we've moved to a new tile
+    if (tileX === this.lastFogTileX && tileY === this.lastFogTileY) return;
+    this.lastFogTileX = tileX;
+    this.lastFogTileY = tileY;
+
     const revealed = this.fogOfWar.reveal(tileX, tileY);
 
     for (const { x, y } of revealed) {
@@ -305,6 +369,12 @@ export class WorldScene extends Phaser.Scene {
             const newDiscovered = [...state.discoveredCities, city.id];
             setState({ discoveredCities: newDiscovered });
             addNotification(`Ny by oppdaget: ${city.name}!`, "success");
+
+            // #20: Tutorial step advancement
+            if (!this.tutorialShown && this.tutorialStep === 1) {
+              this.tutorialStep = 2;
+              this.showTutorialStep();
+            }
           }
         }
       }
@@ -312,7 +382,6 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onCityClick(city: CityData) {
-    // Check if ship is close enough
     const citySprite = this.citySprites.get(city.id)!;
     const dist = Phaser.Math.Distance.Between(
       this.ship.x,
@@ -323,6 +392,12 @@ export class WorldScene extends Phaser.Scene {
 
     if (dist < TILE_SIZE * 4) {
       setState({ currentCity: city.id });
+
+      // #20: Tutorial step
+      if (!this.tutorialShown && this.tutorialStep === 2) {
+        this.tutorialStep = 3;
+        this.showTutorialStep();
+      }
     }
   }
 
@@ -330,28 +405,36 @@ export class WorldScene extends Phaser.Scene {
     // Update wind
     this.windSystem.update(delta);
 
+    // #15: Update storm system
+    const wasStorm = getState().stormActive;
+    updateStorm(delta);
+    const state = getState();
+    if (state.stormActive && !wasStorm) {
+      this.playSound("sfx_storm");
+    }
+
     // Handle ship movement
     this.handleMovement(delta);
 
-    // Update fog
+    // Update fog (#3: now cached)
     this.revealFog();
 
     // Update wind indicator
     this.windIndicator.setRotation(this.windSystem.direction);
+    const stormLabel = state.stormActive ? " STORM" : "";
     this.windText.setText(
-      `${this.windSystem.compassDirection} ${Math.round(this.windSystem.strength * 100)}%`
+      `${this.windSystem.compassDirection} ${Math.round(this.windSystem.strength * 100)}%${stormLabel}`
     );
 
-    // Ocean animation (#2) — subtle alpha pulse on shallow water tiles
+    // #4: Ocean animation — animate all visible water tiles with time-offset
     this.oceanTime += delta * 0.001;
-    // Only animate visible tiles for performance
     const cam = this.cameras.main;
     const camLeft = cam.scrollX - 50;
     const camRight = cam.scrollX + cam.width / cam.zoom + 50;
     const camTop = cam.scrollY - 50;
     const camBottom = cam.scrollY + cam.height / cam.zoom + 50;
 
-    for (let i = 0; i < this.waterSprites.length; i += 3) {
+    for (let i = 0; i < this.waterSprites.length; i++) {
       const sprite = this.waterSprites[i];
       if (
         sprite.x >= camLeft &&
@@ -359,9 +442,35 @@ export class WorldScene extends Phaser.Scene {
         sprite.y >= camTop &&
         sprite.y <= camBottom
       ) {
-        const phase = (sprite.x + sprite.y) * 0.02;
+        const phase = (sprite.x * 0.013 + sprite.y * 0.017);
         sprite.setAlpha(0.85 + Math.sin(this.oceanTime * 1.5 + phase) * 0.15);
       }
+    }
+
+    // #7: Update wind particle position to follow ship and blow in wind direction
+    const windAngle = this.windSystem.direction;
+    const windStr = this.windSystem.strength;
+    this.windParticles.setPosition(
+      this.ship.x - Math.sin(windAngle) * 60,
+      this.ship.y - Math.cos(windAngle) * 60
+    );
+    this.windParticles.setParticleSpeed(
+      Math.sin(windAngle) * windStr * 60,
+      Math.cos(windAngle) * windStr * 60
+    );
+    this.windParticles.frequency = state.stormActive ? 50 : 200;
+
+    // #18: Ship bobbing animation
+    this.shipBobTime += delta * 0.003;
+    const bobAmount = state.stormActive ? 1.5 : 0.5;
+    const bob = Math.sin(this.shipBobTime * 2) * bobAmount;
+    this.ship.y += bob * 0.1;
+
+    // #15: Storm visual effect
+    if (state.stormActive) {
+      this.stormOverlay.setAlpha(state.stormIntensity * 0.3);
+    } else {
+      this.stormOverlay.setAlpha(0);
     }
 
     // Update game state position
@@ -369,6 +478,14 @@ export class WorldScene extends Phaser.Scene {
 
     // Check proximity to cities
     this.checkCityProximity();
+
+    // #13: Generate contracts periodically
+    this.contractTimer += delta;
+    if (this.contractTimer > 60000) { // Every 60 seconds
+      this.contractTimer = 0;
+      generateContract(CITIES);
+      cleanExpiredContracts();
+    }
 
     // Auto-save every 30 seconds
     this.autoSaveTimer += delta;
@@ -379,7 +496,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private handleMovement(delta: number) {
-    const speed = getState().shipSpeed;
+    const gameState = getState();
+    const speed = gameState.shipSpeed;
     let dx = 0;
     let dy = 0;
 
@@ -393,16 +511,32 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    // #20: Tutorial — started moving
+    if (!this.tutorialShown && this.tutorialStep === 0) {
+      this.tutorialStep = 1;
+      this.showTutorialStep();
+    }
+
     // Calculate ship angle
     this.shipAngle = Math.atan2(dy, dx);
 
-    // Ship tilt: lean into the wind (#3)
+    // Ship tilt: lean into the wind
     const windAngleDiff = this.windSystem.direction - this.shipAngle;
     const tilt = Math.sin(windAngleDiff) * 0.15 * this.windSystem.strength;
     this.ship.setRotation(this.shipAngle + Math.PI / 2 + tilt);
 
     // Apply wind effect
-    const windMultiplier = this.windSystem.getSpeedMultiplier(this.shipAngle);
+    let windMultiplier = this.windSystem.getSpeedMultiplier(this.shipAngle);
+
+    // #15: Storm increases wind effect (both positive and negative)
+    if (gameState.stormActive) {
+      windMultiplier *= (1 + gameState.stormIntensity * 0.5);
+      // Storm can cause random damage
+      if (Math.random() < 0.001 * gameState.stormIntensity) {
+        applyCollisionDamage(1);
+      }
+    }
+
     const effectiveSpeed = speed * windMultiplier;
 
     // Normalize diagonal movement
@@ -428,15 +562,17 @@ export class WorldScene extends Phaser.Scene {
       if (terrain === 0 || terrain === 1) {
         this.ship.setPosition(newX, newY);
 
-        // Wake trail (#1)
+        // Wake trail
         this.wakeEmitter.emitting = true;
         this.wakeEmitter.setPosition(this.ship.x, this.ship.y);
       } else {
-        // Screen shake on land collision (#4)
+        // #8: Collision damage + screen shake
         this.collisionCooldown -= delta;
         if (this.collisionCooldown <= 0) {
           this.cameras.main.shake(80, 0.003);
           this.collisionCooldown = 300;
+          applyCollisionDamage(2);
+          this.playSound("sfx_collision");
         }
         this.wakeEmitter.emitting = false;
       }
@@ -460,17 +596,78 @@ export class WorldScene extends Phaser.Scene {
 
       if (dist < TILE_SIZE * 4) {
         nearCity = city.id;
-
-        // Highlight city when nearby
         citySprite.setTint(0xffff00);
+
+        // #19: Show arrival notification when first approaching a city
+        if (this.lastNearCity !== city.id && state.discoveredCities.includes(city.id)) {
+          const bestItem = this.getBestSellItem(city);
+          const hint = bestItem ? ` | Selg ${bestItem} her!` : "";
+          addNotification(`${city.name}${hint}`, "info");
+          this.playSound("sfx_city");
+        }
       } else {
         citySprite.clearTint();
       }
     }
 
+    this.lastNearCity = nearCity;
+
     // If we moved away from a city, close trade panel
     if (state.currentCity && nearCity !== state.currentCity) {
       setState({ currentCity: null });
+    }
+  }
+
+  /** #19: Find the best item to sell at this city from current cargo */
+  private getBestSellItem(city: CityData): string | null {
+    const state = getState();
+    if (state.cargo.length === 0) return null;
+
+    let bestProfit = 0;
+    let bestName: string | null = null;
+
+    for (const c of state.cargo) {
+      if (city.demands.includes(c.itemId)) {
+        const item = ITEMS.find((i) => i.id === c.itemId);
+        if (!item) continue;
+        const { sell } = getCityPrice(city, item);
+        if (sell > bestProfit) {
+          bestProfit = sell;
+          bestName = item.name;
+        }
+      }
+    }
+
+    return bestName;
+  }
+
+  /** #17: Safe sound playback */
+  private playSound(key: string) {
+    try {
+      if (this.sound && this.cache.audio.exists(key)) {
+        this.sound.play(key, { volume: 0.3 });
+      }
+    } catch {
+      // Audio not available
+    }
+  }
+
+  /** #20: Tutorial sequence */
+  private showTutorialStep() {
+    switch (this.tutorialStep) {
+      case 0:
+        addNotification("Velkommen! Bruk WASD for å seile skipet ditt.", "info");
+        break;
+      case 1:
+        addNotification("Bra! Utforsk kartet og finn byer i tåken.", "info");
+        break;
+      case 2:
+        addNotification("Ny by! Seil nær og klikk for å handle.", "info");
+        break;
+      case 3:
+        addNotification("Kjøp varer billig (grønn ↓) og selg dyrt (rød ↑) i andre byer!", "success");
+        this.tutorialShown = true;
+        break;
     }
   }
 }

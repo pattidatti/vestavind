@@ -10,6 +10,9 @@ export class BootScene extends Phaser.Scene {
     // Generate placeholder textures programmatically
     this.createPlaceholderTextures();
 
+    // #17: Generate sound effects
+    this.createSounds();
+
     // Show loading text
     const { width, height } = this.scale;
     const text = this.add.text(width / 2, height / 2, "Laster Vestavind...", {
@@ -22,6 +25,118 @@ export class BootScene extends Phaser.Scene {
 
   create() {
     this.scene.start("WorldScene");
+  }
+
+  /** #17: Generate basic sound effects using Web Audio API */
+  private createSounds() {
+    try {
+      const audioCtx = new AudioContext();
+
+      // Trade buy sound (coin drop — short descending tone)
+      this.generateTone(audioCtx, "sfx_buy", [600, 400], 0.12, "sine");
+
+      // Trade sell sound (coin gain — short ascending tone)
+      this.generateTone(audioCtx, "sfx_sell", [400, 800], 0.12, "sine");
+
+      // Collision sound (thud — low noise burst)
+      this.generateTone(audioCtx, "sfx_collision", [150, 80], 0.15, "sawtooth");
+
+      // City arrival sound (gentle chime)
+      this.generateTone(audioCtx, "sfx_city", [523, 659, 784], 0.2, "sine");
+
+      // Storm warning sound (low rumble)
+      this.generateTone(audioCtx, "sfx_storm", [80, 60, 80], 0.4, "sawtooth");
+
+      audioCtx.close();
+    } catch {
+      // Audio not supported, continue without sound
+    }
+  }
+
+  private generateTone(
+    ctx: AudioContext,
+    key: string,
+    frequencies: number[],
+    duration: number,
+    type: OscillatorType
+  ) {
+    const sampleRate = ctx.sampleRate;
+    const totalSamples = Math.floor(sampleRate * duration);
+    const buffer = ctx.createBuffer(1, totalSamples, sampleRate);
+    const data = buffer.getChannelData(0);
+    const segLen = Math.floor(totalSamples / frequencies.length);
+
+    for (let i = 0; i < totalSamples; i++) {
+      const segIdx = Math.min(Math.floor(i / segLen), frequencies.length - 1);
+      const nextIdx = Math.min(segIdx + 1, frequencies.length - 1);
+      const segProgress = (i % segLen) / segLen;
+      const freq = frequencies[segIdx] + (frequencies[nextIdx] - frequencies[segIdx]) * segProgress;
+
+      const t = i / sampleRate;
+      const envelope = Math.max(0, 1 - i / totalSamples);
+
+      let sample = 0;
+      if (type === "sine") {
+        sample = Math.sin(2 * Math.PI * freq * t);
+      } else if (type === "sawtooth") {
+        sample = 2 * ((freq * t) % 1) - 1;
+      }
+
+      data[i] = sample * envelope * 0.3;
+    }
+
+    // Store as base64 audio for Phaser
+    const wavData = this.bufferToWav(buffer);
+    const blob = new Blob([wavData], { type: "audio/wav" });
+    const url = URL.createObjectURL(blob);
+    this.load.audio(key, url);
+    this.load.start();
+  }
+
+  private bufferToWav(buffer: AudioBuffer): ArrayBuffer {
+    const numChannels = buffer.numberOfChannels;
+    const sampleRate = buffer.sampleRate;
+    const data = buffer.getChannelData(0);
+    const numSamples = data.length;
+    const bytesPerSample = 2;
+    const blockAlign = numChannels * bytesPerSample;
+    const byteRate = sampleRate * blockAlign;
+    const dataSize = numSamples * blockAlign;
+    const headerSize = 44;
+    const totalSize = headerSize + dataSize;
+    const buf = new ArrayBuffer(totalSize);
+    const view = new DataView(buf);
+
+    // WAV header
+    this.writeString(view, 0, "RIFF");
+    view.setUint32(4, totalSize - 8, true);
+    this.writeString(view, 8, "WAVE");
+    this.writeString(view, 12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, byteRate, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, bytesPerSample * 8, true);
+    this.writeString(view, 36, "data");
+    view.setUint32(40, dataSize, true);
+
+    // Write samples
+    let offset = 44;
+    for (let i = 0; i < numSamples; i++) {
+      const sample = Math.max(-1, Math.min(1, data[i]));
+      view.setInt16(offset, sample * 0x7fff, true);
+      offset += 2;
+    }
+
+    return buf;
+  }
+
+  private writeString(view: DataView, offset: number, str: string) {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
   }
 
   private createPlaceholderTextures() {

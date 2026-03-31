@@ -10,7 +10,7 @@ import type { CityData } from "../data/cities";
 import { TILE_SIZE } from "../config";
 import { WindSystem } from "../systems/WindSystem";
 import { FogOfWar } from "../systems/FogOfWar";
-import { getState, setState, saveGame } from "../GameState";
+import { getState, setState, saveGame, addNotification } from "../GameState";
 
 const TERRAIN_TEXTURES: Record<TerrainType, string> = {
   0: "deep_water",
@@ -37,6 +37,10 @@ export class WorldScene extends Phaser.Scene {
   private terrainLayer!: Phaser.GameObjects.Container;
   private fogLayer!: Phaser.GameObjects.Container;
   private entityLayer!: Phaser.GameObjects.Container;
+  private wakeEmitter!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private oceanTime: number = 0;
+  private waterSprites: Phaser.GameObjects.Sprite[] = [];
+  private collisionCooldown: number = 0;
 
   constructor() {
     super({ key: "WorldScene" });
@@ -68,6 +72,18 @@ export class WorldScene extends Phaser.Scene {
     this.ship.setDepth(10);
     this.entityLayer.add(this.ship);
 
+    // Wake particle emitter
+    this.wakeEmitter = this.add.particles(0, 0, "wake_particle", {
+      speed: { min: 5, max: 15 },
+      scale: { start: 0.8, end: 0 },
+      alpha: { start: 0.6, end: 0 },
+      lifespan: 600,
+      frequency: 60,
+      emitting: false,
+    });
+    this.wakeEmitter.setDepth(9);
+    this.entityLayer.add(this.wakeEmitter);
+
     // Systems
     this.windSystem = new WindSystem();
     this.fogOfWar = new FogOfWar(8);
@@ -89,6 +105,7 @@ export class WorldScene extends Phaser.Scene {
     );
 
     // Camera zoom with mouse wheel
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.input.on("wheel", (_pointer: any, _gos: any, _dx: number, dy: number) => {
       const zoom = this.cameras.main.zoom;
       const newZoom = Phaser.Math.Clamp(zoom - dy * 0.001, 0.5, 5);
@@ -143,6 +160,10 @@ export class WorldScene extends Phaser.Scene {
           texture
         );
         this.terrainLayer.add(tile);
+        // Collect shallow water tiles for ocean animation
+        if (terrain === 1) {
+          this.waterSprites.push(tile);
+        }
       }
     }
   }
@@ -281,9 +302,9 @@ export class WorldScene extends Phaser.Scene {
           const cx = Math.floor(citySprite.x / TILE_SIZE);
           const cy = Math.floor(citySprite.y / TILE_SIZE);
           if (this.fogOfWar.isRevealed(cx, cy)) {
-            setState({
-              discoveredCities: [...state.discoveredCities, city.id],
-            });
+            const newDiscovered = [...state.discoveredCities, city.id];
+            setState({ discoveredCities: newDiscovered });
+            addNotification(`Ny by oppdaget: ${city.name}!`, "success");
           }
         }
       }
@@ -321,6 +342,28 @@ export class WorldScene extends Phaser.Scene {
       `${this.windSystem.compassDirection} ${Math.round(this.windSystem.strength * 100)}%`
     );
 
+    // Ocean animation (#2) — subtle alpha pulse on shallow water tiles
+    this.oceanTime += delta * 0.001;
+    // Only animate visible tiles for performance
+    const cam = this.cameras.main;
+    const camLeft = cam.scrollX - 50;
+    const camRight = cam.scrollX + cam.width / cam.zoom + 50;
+    const camTop = cam.scrollY - 50;
+    const camBottom = cam.scrollY + cam.height / cam.zoom + 50;
+
+    for (let i = 0; i < this.waterSprites.length; i += 3) {
+      const sprite = this.waterSprites[i];
+      if (
+        sprite.x >= camLeft &&
+        sprite.x <= camRight &&
+        sprite.y >= camTop &&
+        sprite.y <= camBottom
+      ) {
+        const phase = (sprite.x + sprite.y) * 0.02;
+        sprite.setAlpha(0.85 + Math.sin(this.oceanTime * 1.5 + phase) * 0.15);
+      }
+    }
+
     // Update game state position
     setState({ playerX: this.ship.x, playerY: this.ship.y });
 
@@ -345,11 +388,18 @@ export class WorldScene extends Phaser.Scene {
     if (this.cursors.up.isDown || this.wasd.W.isDown) dy -= 1;
     if (this.cursors.down.isDown || this.wasd.S.isDown) dy += 1;
 
-    if (dx === 0 && dy === 0) return;
+    if (dx === 0 && dy === 0) {
+      this.wakeEmitter.emitting = false;
+      return;
+    }
 
     // Calculate ship angle
     this.shipAngle = Math.atan2(dy, dx);
-    this.ship.setRotation(this.shipAngle + Math.PI / 2); // sprite faces up
+
+    // Ship tilt: lean into the wind (#3)
+    const windAngleDiff = this.windSystem.direction - this.shipAngle;
+    const tilt = Math.sin(windAngleDiff) * 0.15 * this.windSystem.strength;
+    this.ship.setRotation(this.shipAngle + Math.PI / 2 + tilt);
 
     // Apply wind effect
     const windMultiplier = this.windSystem.getSpeedMultiplier(this.shipAngle);
@@ -377,6 +427,18 @@ export class WorldScene extends Phaser.Scene {
       const terrain = this.mapData[tileY][tileX];
       if (terrain === 0 || terrain === 1) {
         this.ship.setPosition(newX, newY);
+
+        // Wake trail (#1)
+        this.wakeEmitter.emitting = true;
+        this.wakeEmitter.setPosition(this.ship.x, this.ship.y);
+      } else {
+        // Screen shake on land collision (#4)
+        this.collisionCooldown -= delta;
+        if (this.collisionCooldown <= 0) {
+          this.cameras.main.shake(80, 0.003);
+          this.collisionCooldown = 300;
+        }
+        this.wakeEmitter.emitting = false;
       }
     }
   }

@@ -5,8 +5,11 @@ import {
   getCityPrice,
   addCargo,
   removeCargo,
+  addFloatingText,
+  addNotification,
 } from "../../game/GameState";
 import { useGameState } from "../hooks/useGameState";
+import { Tooltip } from "./Tooltip";
 
 const FACTION_COLORS: Record<string, string> = {
   nordlys: "#7ec8e3",
@@ -37,6 +40,9 @@ export function TradePanel({ city }: TradePanelProps) {
     if (state.dukater >= buy) {
       if (addCargo(itemId, 1)) {
         setState({ dukater: state.dukater - buy });
+        addFloatingText(`-${buy}d`, "red");
+      } else {
+        addNotification("Lasten er full!", "warning");
       }
     }
   }
@@ -46,6 +52,7 @@ export function TradePanel({ city }: TradePanelProps) {
     const { sell } = getCityPrice(city, item);
     if (removeCargo(itemId, 1)) {
       setState({ dukater: state.dukater + sell });
+      addFloatingText(`+${sell}d`, "green");
     }
   }
 
@@ -79,6 +86,7 @@ export function TradePanel({ city }: TradePanelProps) {
               <th className="text-left pb-2">Vare</th>
               <th className="text-right pb-2">Kjøp</th>
               <th className="text-right pb-2">Selg</th>
+              <th className="text-right pb-2">Margin</th>
               <th className="text-right pb-2">Har</th>
               <th className="pb-2"></th>
             </tr>
@@ -91,26 +99,55 @@ export function TradePanel({ city }: TradePanelProps) {
               const produces = city.produces.includes(item.id);
               const demands = city.demands.includes(item.id);
 
+              // Profit margin: if you buy here and sell at a demanding city
+              // Show sell-buy margin as indicator of deal quality
+              const margin = sell - buy;
+              const marginPct = Math.round((margin / buy) * 100);
+
               return (
                 <tr
                   key={item.id}
                   className="border-t border-amber-900/20 text-amber-100"
                 >
                   <td className="py-1.5 text-left">
-                    <span
-                      className={
-                        produces
-                          ? "text-green-400"
-                          : demands
-                            ? "text-red-400"
-                            : ""
-                      }
-                    >
-                      {item.name}
-                    </span>
+                    <Tooltip text={`${item.description} (vekt: ${item.weight})`}>
+                      <span
+                        className={
+                          produces
+                            ? "text-green-400"
+                            : demands
+                              ? "text-red-400"
+                              : ""
+                        }
+                      >
+                        {item.name}
+                      </span>
+                    </Tooltip>
                   </td>
                   <td className="py-1.5 text-right">{buy}d</td>
                   <td className="py-1.5 text-right">{sell}d</td>
+                  <td className="py-1.5 text-right">
+                    <Tooltip
+                      text={
+                        margin >= 0
+                          ? `Kjøp for ${buy}d, selg for ${sell}d her`
+                          : `Tap: kjøp ${buy}d, selg ${sell}d her`
+                      }
+                    >
+                      <span
+                        className={
+                          margin > 0
+                            ? "text-green-400"
+                            : margin < 0
+                              ? "text-red-400/70"
+                              : "text-amber-200/40"
+                        }
+                      >
+                        {margin >= 0 ? "+" : ""}
+                        {marginPct}%
+                      </span>
+                    </Tooltip>
+                  </td>
                   <td className="py-1.5 text-right">{owned}</td>
                   <td className="py-1.5 text-right space-x-1">
                     <button
@@ -138,7 +175,12 @@ export function TradePanel({ city }: TradePanelProps) {
       {/* Legend */}
       <div className="px-4 py-2 border-t border-amber-900/40 text-xs text-amber-200/40">
         <span className="text-green-400">Produserer</span> /{" "}
-        <span className="text-red-400">Etterspør</span>
+        <span className="text-red-400">Etterspør</span> |{" "}
+        <Tooltip text="Marginen viser profitt/tap ved å kjøpe og selge i samme by. Negativ margin betyr at du bør kjøpe her og selge annetsteds!">
+          <span className="underline decoration-dotted cursor-help">
+            Margin = lokal profitt
+          </span>
+        </Tooltip>
       </div>
     </div>
   );

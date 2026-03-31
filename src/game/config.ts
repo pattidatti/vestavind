@@ -1,11 +1,12 @@
 import Phaser from "phaser";
 import { BootScene } from "./scenes/BootScene";
 import { WorldScene } from "./scenes/WorldScene";
+import { TILE_SIZE } from "./constants";
 
 export const GAME_WIDTH = window.innerWidth;
 export const GAME_HEIGHT = window.innerHeight;
 
-export const TILE_SIZE = 16;
+export { TILE_SIZE };
 
 export function createGameConfig(
   parent: HTMLElement

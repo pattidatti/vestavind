@@ -7,7 +7,7 @@ import {
 import type { TerrainType } from "../data/mapGenerator";
 import { CITIES } from "../data/cities";
 import type { CityData } from "../data/cities";
-import { TILE_SIZE } from "../config";
+import { TILE_SIZE } from "../constants";
 import { WindSystem } from "../systems/WindSystem";
 import { FogOfWar } from "../systems/FogOfWar";
 import {

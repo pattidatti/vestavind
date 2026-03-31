@@ -1,7 +1,7 @@
 import type { CityData } from "./data/cities";
 import { ITEMS } from "./data/items";
 import type { ItemData } from "./data/items";
-import { TILE_SIZE } from "./config";
+import { TILE_SIZE } from "./constants";
 import type { CrewMember } from "./data/crew";
 
 const SPAWN_TILE_X = 97;

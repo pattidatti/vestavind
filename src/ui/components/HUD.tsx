@@ -101,8 +101,8 @@ export function HUD() {
 
       {/* ── Bottom HUD Bar ── */}
       <div className="pointer-events-auto absolute bottom-0 left-0 right-0 animate-slide-in-up">
-        <div className="mx-auto max-w-4xl px-4 pb-3">
-          <div className="game-panel rounded-xl px-5 py-3">
+        <div className="mx-auto max-w-4xl px-4 pb-5">
+          <div className="game-panel rounded-xl px-5 py-4">
             {/* Brass top accent line */}
             <div className="absolute top-0 left-6 right-6 h-px bg-gradient-to-r from-transparent via-[var(--border-brass)] to-transparent opacity-50" />
 
@@ -185,7 +185,7 @@ export function HUD() {
                   </Tooltip>
                 )}
                 <Tooltip text={`Rang: ${rankName}. Mannskap: ${state.crew.length}/${state.crewCapacity}. Moral: ${state.morale}%`}>
-                  <span className="text-[var(--gold-dim)] text-xs font-display">
+                  <span className="text-[var(--gold-dim)] text-sm font-display">
                     {rankName}
                   </span>
                 </Tooltip>
@@ -242,7 +242,7 @@ function HudButton({
       >
         <span className="text-lg leading-none">{icon}</span>
         <span
-          className={`text-[10px] font-medium tracking-wide ${
+          className={`text-xs font-medium tracking-wide ${
             active ? "text-[var(--gold-light)]" : "text-[var(--text-secondary)]"
           }`}
         >

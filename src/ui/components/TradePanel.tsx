@@ -19,20 +19,7 @@ import {
 } from "../../game/GameState";
 import { useGameState } from "../hooks/useGameState";
 import { Tooltip } from "./Tooltip";
-
-const FACTION_COLORS: Record<string, string> = {
-  nordlys: "#7ec8e3",
-  gullkysten: "#e4b45a",
-  stormvokterne: "#a78bfa",
-  jernflåten: "#ef4444",
-};
-
-const FACTION_NAMES: Record<string, string> = {
-  nordlys: "Nordlysalliansen",
-  gullkysten: "Gullkysten",
-  stormvokterne: "Stormvokterne",
-  jernflåten: "Jernflåten",
-};
+import { FACTION_COLORS, FACTION_NAMES } from "../../game/data/factions";
 
 type Tab = "handel" | "verft";
 
@@ -121,6 +108,7 @@ export function TradePanel({ city }: TradePanelProps) {
         </div>
         <button
           onClick={handleClose}
+          aria-label="Lukk"
           className="text-amber-200/50 hover:text-amber-200 text-lg leading-none"
         >
           &times;
@@ -215,7 +203,7 @@ function TradeTab({
                       <button
                         onClick={() => onBuy(item.id, 1)}
                         disabled={maxBuy < 1}
-                        className="px-1 py-0.5 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 text-green-300 rounded text-xs"
+                        className="px-1 py-0.5 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-green-300 rounded text-xs"
                         title="Kjøp 1"
                       >
                         +1
@@ -223,7 +211,7 @@ function TradeTab({
                       <button
                         onClick={() => onBuy(item.id, 5)}
                         disabled={maxBuy < 1}
-                        className="px-1 py-0.5 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 text-green-300 rounded text-xs"
+                        className="px-1 py-0.5 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-green-300 rounded text-xs"
                         title="Kjøp 5"
                       >
                         +5
@@ -231,7 +219,7 @@ function TradeTab({
                       <button
                         onClick={() => onBuy(item.id, maxBuy)}
                         disabled={maxBuy < 1}
-                        className="px-1 py-0.5 bg-green-900/40 hover:bg-green-800/80 disabled:opacity-30 text-green-300 rounded text-xs"
+                        className="px-1 py-0.5 bg-green-900/40 hover:bg-green-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-green-300 rounded text-xs"
                         title="Kjøp maks"
                       >
                         Max
@@ -239,7 +227,7 @@ function TradeTab({
                       <button
                         onClick={() => onSell(item.id, 1)}
                         disabled={owned <= 0}
-                        className="px-1 py-0.5 bg-red-900/60 hover:bg-red-800/80 disabled:opacity-30 text-red-300 rounded text-xs ml-1"
+                        className="px-1 py-0.5 bg-red-900/60 hover:bg-red-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-red-300 rounded text-xs ml-1"
                         title="Selg 1"
                       >
                         -1
@@ -247,7 +235,7 @@ function TradeTab({
                       <button
                         onClick={() => onSell(item.id, owned)}
                         disabled={owned <= 0}
-                        className="px-1 py-0.5 bg-red-900/40 hover:bg-red-800/80 disabled:opacity-30 text-red-300 rounded text-xs"
+                        className="px-1 py-0.5 bg-red-900/40 hover:bg-red-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-red-300 rounded text-xs"
                         title="Selg alle"
                       >
                         Alle
@@ -310,7 +298,7 @@ function ShipyardTab({
           <button
             onClick={onRepair}
             disabled={!needsRepair || state.dukater < 1}
-            className="px-2 py-1 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 text-green-300 rounded text-xs"
+            className="px-2 py-1 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-green-300 rounded text-xs"
           >
             Reparer
           </button>
@@ -346,7 +334,7 @@ function ShipyardTab({
                   <button
                     onClick={() => onUpgrade(upgrade.id)}
                     disabled={!available}
-                    className="px-2 py-1 bg-amber-900/60 hover:bg-amber-800/80 disabled:opacity-30 text-amber-200 rounded text-xs whitespace-nowrap"
+                    className="px-2 py-1 bg-amber-900/60 hover:bg-amber-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-amber-200 rounded text-xs whitespace-nowrap"
                   >
                     {upgrade.cost}d
                   </button>

@@ -1,6 +1,10 @@
 import type { CityData } from "./data/cities";
 import { ITEMS } from "./data/items";
 import type { ItemData } from "./data/items";
+import { TILE_SIZE } from "./config";
+
+const SPAWN_TILE_X = 97;
+const SPAWN_TILE_Y = 36;
 
 export interface Cargo {
   itemId: string;
@@ -73,6 +77,7 @@ export interface GameState {
 }
 
 let notifCounter = 0;
+const activeTimers = new Set<ReturnType<typeof setTimeout>>();
 
 export const SHIP_UPGRADES: ShipUpgrade[] = [
   {
@@ -128,8 +133,8 @@ const INITIAL_STATE: GameState = {
   shipMaxHp: 100,
   discoveredCities: [],
   currentCity: null,
-  playerX: 97 * 16,
-  playerY: 36 * 16,
+  playerX: SPAWN_TILE_X * TILE_SIZE,
+  playerY: SPAWN_TILE_Y * TILE_SIZE,
   notifications: [],
   floatingTexts: [],
   tradeLog: [],
@@ -192,12 +197,10 @@ export function addCargo(itemId: string, quantity: number): boolean {
   if (currentWeight + addWeight > state.cargoCapacity) return false;
 
   const existing = state.cargo.find((c) => c.itemId === itemId);
-  if (existing) {
-    existing.quantity += quantity;
-  } else {
-    state.cargo.push({ itemId, quantity });
-  }
-  notifyListeners();
+  const newCargo = existing
+    ? state.cargo.map((c) => c.itemId === itemId ? { ...c, quantity: c.quantity + quantity } : c)
+    : [...state.cargo, { itemId, quantity }];
+  setState({ cargo: newCargo });
   return true;
 }
 
@@ -205,11 +208,11 @@ export function removeCargo(itemId: string, quantity: number): boolean {
   const existing = state.cargo.find((c) => c.itemId === itemId);
   if (!existing || existing.quantity < quantity) return false;
 
-  existing.quantity -= quantity;
-  if (existing.quantity <= 0) {
-    state.cargo = state.cargo.filter((c) => c.itemId !== itemId);
-  }
-  notifyListeners();
+  const newQty = existing.quantity - quantity;
+  const newCargo = newQty <= 0
+    ? state.cargo.filter((c) => c.itemId !== itemId)
+    : state.cargo.map((c) => c.itemId === itemId ? { ...c, quantity: newQty } : c);
+  setState({ cargo: newCargo });
   return true;
 }
 
@@ -268,8 +271,8 @@ export function applyCollisionDamage(amount: number) {
     // Reset HP and teleport to start
     setState({
       shipHp: Math.round(state.shipMaxHp * 0.25),
-      playerX: 97 * 16,
-      playerY: 36 * 16,
+      playerX: SPAWN_TILE_X * TILE_SIZE,
+      playerY: SPAWN_TILE_Y * TILE_SIZE,
       dukater: Math.max(0, state.dukater - 50),
     });
   }
@@ -327,7 +330,7 @@ export function addFactionReputation(faction: string, amount: number) {
   setState({
     factionReputation: {
       ...state.factionReputation,
-      [faction]: Math.min(100, current + amount),
+      [faction]: Math.max(-100, Math.min(100, current + amount)),
     },
   });
 }
@@ -455,6 +458,8 @@ export function loadGame(): boolean {
 }
 
 export function resetGame() {
+  for (const t of activeTimers) clearTimeout(t);
+  activeTimers.clear();
   state = { ...INITIAL_STATE, cargo: [], factionReputation: { ...INITIAL_STATE.factionReputation } };
   localStorage.removeItem("vestavind_save");
   notifyListeners();
@@ -465,11 +470,13 @@ export function addNotification(message: string, type: GameNotification["type"] 
   setState({
     notifications: [...state.notifications, { id, message, type }],
   });
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    activeTimers.delete(timer);
     setState({
       notifications: state.notifications.filter((n) => n.id !== id),
     });
   }, 3000);
+  activeTimers.add(timer);
 }
 
 export function addFloatingText(text: string, color: FloatingText["color"]) {
@@ -477,11 +484,13 @@ export function addFloatingText(text: string, color: FloatingText["color"]) {
   setState({
     floatingTexts: [...state.floatingTexts, { id, text, color }],
   });
-  setTimeout(() => {
+  const timer = setTimeout(() => {
+    activeTimers.delete(timer);
     setState({
       floatingTexts: state.floatingTexts.filter((f) => f.id !== id),
     });
   }, 1500);
+  activeTimers.add(timer);
 }
 
 /** #15: Update storm state */

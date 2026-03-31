@@ -23,6 +23,11 @@ import {
 } from "../GameState";
 import { ITEMS } from "../data/items";
 import { findPath, smoothPath, findNearestWater } from "../systems/Pathfinding";
+import { CampaignSystem } from "../systems/CampaignSystem";
+import { CrewSystem } from "../systems/CrewSystem";
+import { getBattleState, startBattle } from "../systems/BattleSystem";
+import { ENEMY_TEMPLATES, spawnEnemy } from "../data/enemies";
+import { ColonySystem } from "../systems/ColonySystem";
 
 const TERRAIN_TEXTURES: Record<TerrainType, string> = {
   0: "deep_water",
@@ -46,6 +51,7 @@ export class WorldScene extends Phaser.Scene {
   private windIndicator!: Phaser.GameObjects.Sprite;
   private windText!: Phaser.GameObjects.Text;
   private autoSaveTimer: number = 0;
+  private campaignSystem!: CampaignSystem;
   private terrainLayer!: Phaser.GameObjects.Container;
   private fogLayer!: Phaser.GameObjects.Container;
   private entityLayer!: Phaser.GameObjects.Container;
@@ -54,27 +60,27 @@ export class WorldScene extends Phaser.Scene {
   private waterSprites: Phaser.GameObjects.Sprite[] = [];
   private collisionCooldown: number = 0;
 
-  // #3: Cache fog position
+  // Cache fog position
   private lastFogTileX: number = -1;
   private lastFogTileY: number = -1;
 
-  // #7: Wind particles
+  // Wind particles
   private windParticles!: Phaser.GameObjects.Particles.ParticleEmitter;
 
-  // #18: Ship bob animation
+  // Ship bob animation
   private shipBobTime: number = 0;
 
-  // #19: City arrival tracking
+  // City arrival tracking
   private lastNearCity: string | null = null;
 
-  // #13: Contract generation timer
+  // Contract generation timer
   private contractTimer: number = 0;
 
-  // #20: Tutorial state
+  // Tutorial state
   private tutorialStep: number = 0;
   private tutorialShown: boolean = false;
 
-  // #15: Storm visual overlay
+  // Storm visual overlay
   private stormOverlay!: Phaser.GameObjects.Rectangle;
 
   // Click-to-move navigation
@@ -89,6 +95,17 @@ export class WorldScene extends Phaser.Scene {
   // Paradox-style camera panning
   private isPanningCamera: boolean = false;
   private spaceKey!: Phaser.Input.Keyboard.Key;
+
+  // Enemy ships
+  private enemySprites: Phaser.GameObjects.Sprite[] = [];
+  private encounterCooldown: number = 0;
+
+  // Colony/crew systems
+  private crewSystem!: CrewSystem;
+  private colonySystem!: ColonySystem;
+  private outpostSprites: Map<string, Phaser.GameObjects.Sprite> = new Map();
+  private outpostLabels: Map<string, Phaser.GameObjects.Text> = new Map();
+  private foundKey!: Phaser.Input.Keyboard.Key;
 
   constructor() {
     super({ key: "WorldScene" });
@@ -132,7 +149,7 @@ export class WorldScene extends Phaser.Scene {
     this.wakeEmitter.setDepth(9);
     this.entityLayer.add(this.wakeEmitter);
 
-    // #7: Wind particles on water
+    // Wind particles on water
     this.windParticles = this.add.particles(0, 0, "wake_particle", {
       speed: { min: 20, max: 40 },
       scale: { start: 0.3, end: 0 },
@@ -145,7 +162,7 @@ export class WorldScene extends Phaser.Scene {
     this.windParticles.setDepth(1);
     this.entityLayer.add(this.windParticles);
 
-    // #15: Storm overlay
+    // Storm overlay
     this.stormOverlay = this.add.rectangle(
       0, 0,
       MAP_WIDTH * TILE_SIZE * 2,
@@ -155,9 +172,19 @@ export class WorldScene extends Phaser.Scene {
     this.stormOverlay.setDepth(45);
     this.stormOverlay.setScrollFactor(0);
 
+    // Spawn enemy ships
+    this.spawnEnemyShips();
+
     // Systems
     this.windSystem = new WindSystem();
-    this.fogOfWar = new FogOfWar(8);
+    this.fogOfWar = new FogOfWar(8 + CrewSystem.getFogBonus());
+    this.campaignSystem = new CampaignSystem();
+    this.crewSystem = new CrewSystem();
+    this.colonySystem = new ColonySystem();
+    this.colonySystem.setMapData(this.mapData);
+
+    // Render existing outposts from saved state
+    this.renderOutposts();
 
     // Initialize fog
     this.initFog();
@@ -233,6 +260,10 @@ export class WorldScene extends Phaser.Scene {
 
       this.navigateToTile(tileX, tileY);
     });
+
+    // Found outpost key
+    this.foundKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.F);
+    this.foundKey.on("down", () => this.tryFoundOutpost());
 
     // Wind indicator (HUD, fixed to camera)
     this.windIndicator = this.add
@@ -459,10 +490,18 @@ export class WorldScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number) {
+    // Skip world updates during battle
+    if (getBattleState().active) return;
+
+    // Encounter cooldown
+    if (this.encounterCooldown > 0) {
+      this.encounterCooldown -= delta;
+    }
+
     // Update wind
     this.windSystem.update(delta);
 
-    // #15: Update storm system
+    // Update storm system
     const wasStorm = getState().stormActive;
     updateStorm(delta);
     const state = getState();
@@ -470,13 +509,19 @@ export class WorldScene extends Phaser.Scene {
       this.playSound("sfx_storm");
     }
 
+    // Update crew (food, morale)
+    this.crewSystem.update(delta);
+
     // Handle camera panning (WASD/arrows/edge-scroll)
     this.handleCameraPan(delta);
 
     // Handle ship navigation (click-to-move path following)
     this.handleNavigation(delta);
 
-    // Update fog (#3: now cached)
+    // Move enemy ships
+    this.moveEnemyShips(delta);
+
+    // Update fog
     this.revealFog();
 
     // Update wind indicator
@@ -539,7 +584,7 @@ export class WorldScene extends Phaser.Scene {
     // Check proximity to cities
     this.checkCityProximity();
 
-    // #13: Generate contracts periodically
+    // Generate contracts periodically
     this.contractTimer += delta;
     if (this.contractTimer > 60000) { // Every 60 seconds
       this.contractTimer = 0;
@@ -551,12 +596,24 @@ export class WorldScene extends Phaser.Scene {
       cleanExpiredContracts();
     }
 
+    // Check enemy encounters
+    this.checkEnemyEncounters();
+
+    // Check outpost proximity
+    this.checkOutpostProximity();
+
+    // Update colony production
+    this.colonySystem.update(delta);
+
     // Auto-save every 30 seconds
     this.autoSaveTimer += delta;
     if (this.autoSaveTimer > 30000) {
       this.autoSaveTimer = 0;
       saveGame();
     }
+
+    // Check campaign milestones
+    this.campaignSystem.check();
   }
 
   /** Paradox-style camera panning with WASD/arrows and edge-scroll */
@@ -787,10 +844,10 @@ export class WorldScene extends Phaser.Scene {
     const tilt = Math.sin(windAngleDiff) * 0.15 * this.windSystem.strength;
     this.ship.setRotation(this.shipAngle + Math.PI / 2 + tilt);
 
-    // Apply wind effect
+    // Apply wind effect + storm + navigator crew bonus
     let windMultiplier = this.windSystem.getSpeedMultiplier(this.shipAngle);
 
-    // #15: Storm increases wind effect
+    // Storm increases wind effect
     if (gameState.stormActive) {
       windMultiplier *= (1 + gameState.stormIntensity * 0.5);
       if (Math.random() < 0.001 * gameState.stormIntensity) {
@@ -798,7 +855,7 @@ export class WorldScene extends Phaser.Scene {
       }
     }
 
-    const effectiveSpeed = speed * windMultiplier;
+    const effectiveSpeed = speed * windMultiplier * CrewSystem.getWindBonus();
 
     // Move ship along current heading (not directly toward waypoint — allows for turning)
     const moveX = Math.cos(this.shipAngle) * effectiveSpeed * (delta / 1000);
@@ -845,6 +902,193 @@ export class WorldScene extends Phaser.Scene {
       const targetCamY = this.ship.y - cam.height / (2 * cam.zoom);
       cam.scrollX += (targetCamX - cam.scrollX) * 0.05;
       cam.scrollY += (targetCamY - cam.scrollY) * 0.05;
+    }
+  }
+
+  private renderOutposts() {
+    const state = getState();
+    for (const outpost of state.outposts) {
+      if (!this.outpostSprites.has(outpost.id)) {
+        this.addOutpostSprite(outpost);
+      }
+    }
+  }
+
+  private addOutpostSprite(outpost: { id: string; name: string; x: number; y: number }) {
+    const sprite = this.add.sprite(
+      outpost.x * TILE_SIZE + TILE_SIZE / 2,
+      outpost.y * TILE_SIZE + TILE_SIZE / 2,
+      "outpost"
+    );
+    sprite.setDepth(5);
+    sprite.setInteractive({ useHandCursor: true });
+    sprite.on("pointerdown", () => this.onOutpostClick(outpost.id));
+    this.entityLayer.add(sprite);
+    this.outpostSprites.set(outpost.id, sprite);
+
+    const label = this.add.text(
+      outpost.x * TILE_SIZE + TILE_SIZE / 2,
+      outpost.y * TILE_SIZE - 4,
+      outpost.name,
+      {
+        fontSize: "7px",
+        color: "#22aa44",
+        fontFamily: "monospace",
+        stroke: "#000000",
+        strokeThickness: 2,
+      }
+    );
+    label.setOrigin(0.5, 1);
+    label.setDepth(6);
+    this.entityLayer.add(label);
+    this.outpostLabels.set(outpost.id, label);
+  }
+
+  private onOutpostClick(outpostId: string) {
+    const sprite = this.outpostSprites.get(outpostId);
+    if (!sprite) return;
+    const dist = Phaser.Math.Distance.Between(
+      this.ship.x, this.ship.y, sprite.x, sprite.y
+    );
+    if (dist < TILE_SIZE * 4) {
+      setState({ currentOutpost: outpostId, currentCity: null });
+    }
+  }
+
+  private tryFoundOutpost() {
+    if (getBattleState().active) return;
+    if (getState().currentCity || getState().currentOutpost) return;
+
+    const tileX = Math.floor(this.ship.x / TILE_SIZE);
+    const tileY = Math.floor(this.ship.y / TILE_SIZE);
+
+    // Check adjacent coast tiles (ship is on water, outpost goes on coast)
+    const candidates = [
+      { x: tileX - 1, y: tileY },
+      { x: tileX + 1, y: tileY },
+      { x: tileX, y: tileY - 1 },
+      { x: tileX, y: tileY + 1 },
+      { x: tileX - 1, y: tileY - 1 },
+      { x: tileX + 1, y: tileY + 1 },
+      { x: tileX - 1, y: tileY + 1 },
+      { x: tileX + 1, y: tileY - 1 },
+    ];
+
+    for (const pos of candidates) {
+      const check = this.colonySystem.canFoundOutpost(pos.x, pos.y);
+      if (check.ok) {
+        const outpost = this.colonySystem.foundOutpost(pos.x, pos.y);
+        if (outpost) {
+          this.addOutpostSprite(outpost);
+          setState({ currentOutpost: outpost.id });
+        }
+        return;
+      }
+    }
+  }
+
+  private checkOutpostProximity() {
+    const state = getState();
+    let nearOutpost: string | null = null;
+
+    for (const outpost of state.outposts) {
+      const sprite = this.outpostSprites.get(outpost.id);
+      if (!sprite) continue;
+
+      const dist = Phaser.Math.Distance.Between(
+        this.ship.x, this.ship.y, sprite.x, sprite.y
+      );
+
+      if (dist < TILE_SIZE * 4) {
+        nearOutpost = outpost.id;
+        sprite.setTint(0x44ff44);
+      } else {
+        sprite.clearTint();
+      }
+    }
+
+    if (state.currentOutpost && nearOutpost !== state.currentOutpost) {
+      setState({ currentOutpost: null });
+    }
+  }
+
+  private spawnEnemyShips() {
+    // Spawn 5-8 enemy ships at random water positions
+    const count = 5 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < count; i++) {
+      // Find random water position
+      let attempts = 0;
+      while (attempts < 50) {
+        const tx = Math.floor(Math.random() * MAP_WIDTH);
+        const ty = Math.floor(Math.random() * MAP_HEIGHT);
+        if (this.mapData[ty][tx] === 0 || this.mapData[ty][tx] === 1) {
+          const sprite = this.add.sprite(
+            tx * TILE_SIZE + TILE_SIZE / 2,
+            ty * TILE_SIZE + TILE_SIZE / 2,
+            "enemy_ship"
+          );
+          sprite.setDepth(9);
+          sprite.setRotation(Math.random() * Math.PI * 2);
+          this.entityLayer.add(sprite);
+          this.enemySprites.push(sprite);
+          break;
+        }
+        attempts++;
+      }
+    }
+  }
+
+  private moveEnemyShips(delta: number) {
+    for (const enemy of this.enemySprites) {
+      if (!enemy.active) continue;
+      // Simple patrol: drift slowly in their facing direction
+      const speed = 15;
+      const dx = Math.cos(enemy.rotation - Math.PI / 2) * speed * (delta / 1000);
+      const dy = Math.sin(enemy.rotation - Math.PI / 2) * speed * (delta / 1000);
+      const newX = enemy.x + dx;
+      const newY = enemy.y + dy;
+      const tileX = Math.floor(newX / TILE_SIZE);
+      const tileY = Math.floor(newY / TILE_SIZE);
+      if (
+        tileX >= 0 && tileX < MAP_WIDTH &&
+        tileY >= 0 && tileY < MAP_HEIGHT &&
+        (this.mapData[tileY][tileX] === 0 || this.mapData[tileY][tileX] === 1)
+      ) {
+        enemy.setPosition(newX, newY);
+      } else {
+        // Turn around when hitting land
+        enemy.setRotation(enemy.rotation + Math.PI);
+      }
+      // Randomly adjust direction
+      if (Math.random() < 0.005) {
+        enemy.setRotation(enemy.rotation + (Math.random() - 0.5) * 0.5);
+      }
+    }
+  }
+
+  private checkEnemyEncounters() {
+    if (this.encounterCooldown > 0 || getBattleState().active) return;
+
+    for (let i = this.enemySprites.length - 1; i >= 0; i--) {
+      const enemy = this.enemySprites[i];
+      if (!enemy.active) continue;
+
+      const dist = Phaser.Math.Distance.Between(
+        this.ship.x, this.ship.y, enemy.x, enemy.y
+      );
+
+      if (dist < TILE_SIZE * 3) {
+        // Pick random enemy template
+        const template = ENEMY_TEMPLATES[Math.floor(Math.random() * ENEMY_TEMPLATES.length)];
+        const enemyShip = spawnEnemy(template);
+        startBattle(enemyShip);
+        // Remove the sprite
+        enemy.destroy();
+        this.enemySprites.splice(i, 1);
+        // Cooldown prevents immediate re-encounter
+        this.encounterCooldown = 10000;
+        break;
+      }
     }
   }
 

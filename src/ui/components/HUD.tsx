@@ -10,6 +10,12 @@ import { CityMapPanel } from "./CityMapPanel";
 import { TradeLogPanel } from "./TradeLogPanel";
 import { ContractsPanel } from "./ContractsPanel";
 import { Tooltip } from "./Tooltip";
+import { MilestoneToast } from "./MilestoneToast";
+import { BattlePanel } from "./BattlePanel";
+import { CrewPanel } from "./CrewPanel";
+import { ColonyPanel } from "./ColonyPanel";
+import { MILESTONES, RANK_NAMES } from "../../game/systems/CampaignSystem";
+import { getBattleState } from "../../game/systems/BattleSystem";
 
 type PanelType = "cargo" | "cities" | "log" | "contracts" | null;
 
@@ -26,6 +32,25 @@ export function HUD() {
     [],
   );
   const closePanel = useCallback(() => setShowPanel(null), []);
+
+  const rankName = RANK_NAMES[state.currentRank] || state.currentRank;
+  const nextMilestone = MILESTONES.find(
+    (m) => !state.completedMilestones.includes(m.id)
+  );
+
+  let progressText = "";
+  if (nextMilestone) {
+    if (nextMilestone.id === "kysthandler") {
+      progressText = `${Math.min(state.maxDukater, 1000)}/1000 dukater`;
+    } else if (nextMilestone.id === "kartlegger") {
+      progressText = `${state.discoveredCities.length}/10 byer`;
+    } else if (nextMilestone.id === "handelsmann") {
+      const hasProduction = state.outposts.some((o) => o.buildings.length > 0);
+      progressText = hasProduction ? "Ferdig!" : "Bygg en utpost";
+    } else if (nextMilestone.id === "erobrer") {
+      progressText = `${state.conqueredCities.length}/1 by`;
+    }
+  }
 
   return (
     <div className="pointer-events-none absolute inset-0 z-50">
@@ -57,8 +82,22 @@ export function HUD() {
       {showPanel === "log" && <TradeLogPanel onClose={closePanel} />}
       {showPanel === "contracts" && <ContractsPanel onClose={closePanel} />}
 
-      {/* ── City trade panel ── */}
-      {currentCity && <TradePanel city={currentCity} />}
+      {/* ── City trade + crew panel ── */}
+      {currentCity && (
+        <>
+          <TradePanel city={currentCity} />
+          <CrewPanel />
+        </>
+      )}
+
+      {/* ── Colony panel when near outpost ── */}
+      {state.currentOutpost && <ColonyPanel />}
+
+      {/* ── Battle panel ── */}
+      {getBattleState().active && <BattlePanel />}
+
+      {/* ── Milestone toast ── */}
+      <MilestoneToast />
 
       {/* ── Bottom HUD Bar ── */}
       <div className="pointer-events-auto absolute bottom-0 left-0 right-0 animate-slide-in-up">
@@ -70,7 +109,6 @@ export function HUD() {
             <div className="flex items-center justify-between gap-6">
               {/* ── Left: Ship Status ── */}
               <div className="flex items-center gap-4 min-w-0">
-                {/* Ship icon (CSS) */}
                 <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[var(--border-brass)] to-[var(--gold-dim)] flex items-center justify-center shrink-0 shadow-inner">
                   <span className="text-lg leading-none" role="img" aria-label="skip">
                     ⛵
@@ -137,8 +175,20 @@ export function HUD() {
                 )}
               </div>
 
-              {/* ── Right: Currency ── */}
-              <div className="flex items-center gap-2 shrink-0">
+              {/* ── Right: Rang + Valuta ── */}
+              <div className="flex items-center gap-3 shrink-0">
+                {nextMilestone && (
+                  <Tooltip text={`Neste: ${nextMilestone.name} — ${progressText}`}>
+                    <span className="text-[var(--text-secondary)] text-xs font-body hidden lg:block">
+                      {progressText}
+                    </span>
+                  </Tooltip>
+                )}
+                <Tooltip text={`Rang: ${rankName}. Mannskap: ${state.crew.length}/${state.crewCapacity}. Moral: ${state.morale}%`}>
+                  <span className="text-[var(--gold-dim)] text-xs font-display">
+                    {rankName}
+                  </span>
+                </Tooltip>
                 <Tooltip text="Valutaen din. Tjen mer ved handel!">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[var(--gold)] to-[var(--gold-dim)] flex items-center justify-center shadow-md">
@@ -157,7 +207,7 @@ export function HUD() {
 
       {/* ── Controls hint ── */}
       <div className="pointer-events-none absolute bottom-20 left-4 text-[var(--text-secondary)] opacity-40 text-xs font-body">
-        Klikk: Seil &middot; WASD: Panorer &middot; Mellomrom: Sentrer &middot; Scroll: Zoom
+        Klikk: Seil &middot; WASD: Panorer &middot; Mellomrom: Sentrer &middot; Scroll: Zoom &middot; F: Grunnlegg utpost
       </div>
     </div>
   );

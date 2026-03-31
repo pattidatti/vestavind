@@ -21,6 +21,7 @@ import { useGameState } from "../hooks/useGameState";
 import { Tooltip } from "./Tooltip";
 import { FACTION_COLORS, FACTION_NAMES } from "../../game/data/factions";
 import { ProgressBar } from "./ProgressBar";
+import { FactionSystem } from "../../game/systems/FactionSystem";
 
 type Tab = "handel" | "verft";
 
@@ -34,6 +35,7 @@ export function TradePanel({ city }: TradePanelProps) {
   const factionColor = FACTION_COLORS[city.faction] || "#888";
   const factionName = FACTION_NAMES[city.faction] || city.faction;
   const rep = state.factionReputation[city.faction] || 0;
+  const canAccess = FactionSystem.canAccessPort(city.faction);
 
   function handleClose() {
     setState({ currentCity: null });
@@ -138,6 +140,13 @@ export function TradePanel({ city }: TradePanelProps) {
             </button>
           </div>
         </div>
+
+        {/* Havnen stengt */}
+        {!canAccess && (
+          <div className="p-4 text-center text-red-400 text-xs font-body">
+            Havnen er stengt for deg. Ditt rykte med {factionName} er for lavt.
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="flex shrink-0 border-b border-[var(--border-wood)]">

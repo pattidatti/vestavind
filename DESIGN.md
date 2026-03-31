@@ -322,11 +322,11 @@ Det minimale spillbare produktet:
 6. ~~Handelssystem fase 1 — Kjøp/selg 5 varer, inventar~~ ✅
 7. ~~HUD og UI — React overlay med spillinfo~~ ✅
 8. ~~Lagring — localStorage autosave~~ ✅
-9. Kampanje fase 1 — Første milestones (Kysthandler, Kartlegger)
-10. Kamp — Turbasert kampsystem
-11. Mannskap — Rekruttering, mat, moral
-12. Fraksjoner — Ryktesystem, relasjoner
-13. Kolonisering — Utposter, bygninger, produksjon
+9. ~~Kampanje fase 1 — Første milestones (Kysthandler, Kartlegger)~~ ✅
+10. ~~Kamp — Turbasert kampsystem~~ ✅
+11. ~~Mannskap — Rekruttering, mat, moral~~ ✅
+12. ~~Fraksjoner — Ryktesystem, relasjoner~~ ✅
+13. ~~Kolonisering — Utposter, bygninger, produksjon~~ ✅
 14. Handel fase 2-3 — Dynamiske priser, produksjonskjeder
 15. Skipmoduler — Oppgradering, flere skipstyper
 16. Kampanje ferdig — Alle milestones, balansering

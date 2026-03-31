@@ -216,12 +216,36 @@ export class BootScene extends Phaser.Scene {
     cityGfx.generateTexture("city", TILE_SIZE, TILE_SIZE);
     cityGfx.destroy();
 
+    // Outpost marker (palisade + green flag)
+    const outpostGfx = this.make.graphics({ x: 0, y: 0 });
+    outpostGfx.fillStyle(0x8b6914);
+    outpostGfx.fillRect(3, 5, 10, 9);
+    outpostGfx.fillStyle(0x654321);
+    outpostGfx.fillRect(7, 1, 2, 8);
+    outpostGfx.fillStyle(0x22aa44);
+    outpostGfx.fillRect(5, 1, 2, 3);
+    outpostGfx.generateTexture("outpost", TILE_SIZE, TILE_SIZE);
+    outpostGfx.destroy();
+
     // Fog tile (dark overlay)
     const fogGfx = this.make.graphics({ x: 0, y: 0 });
     fogGfx.fillStyle(0x0a1628);
     fogGfx.fillRect(0, 0, TILE_SIZE, TILE_SIZE);
     fogGfx.generateTexture("fog", TILE_SIZE, TILE_SIZE);
     fogGfx.destroy();
+
+    // Enemy ship sprite (16x16 red-sailed ship)
+    const enemyGfx = this.make.graphics({ x: 0, y: 0 });
+    enemyGfx.fillStyle(0x5a3010);
+    enemyGfx.fillRect(6, 4, 4, 10);
+    enemyGfx.fillRect(5, 6, 6, 6);
+    enemyGfx.fillStyle(0x3a2010);
+    enemyGfx.fillRect(7, 2, 2, 12);
+    enemyGfx.fillStyle(0xaa2222);
+    enemyGfx.fillRect(4, 7, 3, 6);
+    enemyGfx.fillRect(9, 7, 3, 6);
+    enemyGfx.generateTexture("enemy_ship", TILE_SIZE, TILE_SIZE);
+    enemyGfx.destroy();
 
     // Wind arrow
     const windGfx = this.make.graphics({ x: 0, y: 0 });

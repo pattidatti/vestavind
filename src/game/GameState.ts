@@ -2,6 +2,7 @@ import type { CityData } from "./data/cities";
 import { ITEMS } from "./data/items";
 import type { ItemData } from "./data/items";
 import { TILE_SIZE } from "./config";
+import type { CrewMember } from "./data/crew";
 
 const SPAWN_TILE_X = 97;
 const SPAWN_TILE_Y = 36;
@@ -53,6 +54,20 @@ export interface ShipUpgrade {
   applied: boolean;
 }
 
+export interface OutpostBuilding {
+  buildingId: string;
+  productionTimer: number;
+}
+
+export interface Outpost {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  buildings: OutpostBuilding[];
+  assignedCrew: number;
+}
+
 export interface GameState {
   dukater: number;
   cargo: Cargo[];
@@ -62,8 +77,16 @@ export interface GameState {
   shipMaxHp: number;
   discoveredCities: string[];
   currentCity: string | null;
+  currentOutpost: string | null;
   playerX: number;
   playerY: number;
+  maxDukater: number;
+  completedMilestones: string[];
+  currentRank: string;
+  pendingMilestone: string | null;
+  crew: CrewMember[];
+  crewCapacity: number;
+  morale: number;
   notifications: GameNotification[];
   floatingTexts: FloatingText[];
   tradeLog: TradeLogEntry[];
@@ -74,6 +97,8 @@ export interface GameState {
   stormActive: boolean;
   stormTimer: number;
   stormIntensity: number;
+  outposts: Outpost[];
+  conqueredCities: string[];
 }
 
 let notifCounter = 0;
@@ -133,8 +158,16 @@ const INITIAL_STATE: GameState = {
   shipMaxHp: 100,
   discoveredCities: [],
   currentCity: null,
+  currentOutpost: null,
   playerX: SPAWN_TILE_X * TILE_SIZE,
   playerY: SPAWN_TILE_Y * TILE_SIZE,
+  maxDukater: 200,
+  completedMilestones: [],
+  currentRank: "sjømann",
+  pendingMilestone: null,
+  crew: [],
+  crewCapacity: 10,
+  morale: 75,
   notifications: [],
   floatingTexts: [],
   tradeLog: [],
@@ -143,13 +176,15 @@ const INITIAL_STATE: GameState = {
     nordlys: 0,
     gullkysten: 0,
     stormvokterne: 0,
-    jernflåten: 0,
+    jernflåten: -20,
   },
   upgrades: [],
   gameTime: 0,
   stormActive: false,
   stormTimer: 0,
   stormIntensity: 0,
+  outposts: [],
+  conqueredCities: [],
 };
 
 let state: GameState = { ...INITIAL_STATE };
@@ -164,6 +199,9 @@ export function getState(): GameState {
 
 export function setState(partial: Partial<GameState>) {
   state = { ...state, ...partial };
+  if (state.dukater > state.maxDukater) {
+    state.maxDukater = state.dukater;
+  }
   notifyListeners();
 }
 
@@ -216,7 +254,7 @@ export function removeCargo(itemId: string, quantity: number): boolean {
   return true;
 }
 
-/** #1 + #10: Rebalanced pricing with dynamic fluctuation */
+/** Rebalanced pricing with dynamic fluctuation and crew bonuses */
 export function getCityPrice(city: CityData, item: ItemData): { buy: number; sell: number } {
   const base = item.basePrice;
   const produces = city.produces.includes(item.id);
@@ -246,8 +284,16 @@ export function getCityPrice(city: CityData, item: ItemData): { buy: number; sel
   buyMultiplier -= repBonus;    // Better rep = cheaper buying
   sellMultiplier += repBonus;   // Better rep = better selling
 
-  const buyPrice = Math.max(1, Math.round(base * buyMultiplier * fluctuation));
-  const sellPrice = Math.max(1, Math.round(base * sellMultiplier * fluctuation));
+  let buyPrice = Math.max(1, Math.round(base * buyMultiplier * fluctuation));
+  let sellPrice = Math.max(1, Math.round(base * sellMultiplier * fluctuation));
+
+  // Merchant crew bonus: reduce buy price, increase sell price
+  const merchants = state.crew.filter((c) => c.role === "handelsmann").length;
+  if (merchants > 0) {
+    const discount = merchants * 0.05;
+    buyPrice = Math.round(buyPrice * (1 - discount));
+    sellPrice = Math.round(sellPrice * (1 + discount));
+  }
 
   return { buy: buyPrice, sell: sellPrice };
 }
@@ -262,7 +308,7 @@ function hashCode(s: string): number {
   return hash;
 }
 
-/** #8: Apply collision damage to ship */
+/** Apply collision damage to ship */
 export function applyCollisionDamage(amount: number) {
   const newHp = Math.max(0, state.shipHp - amount);
   setState({ shipHp: newHp });
@@ -278,7 +324,7 @@ export function applyCollisionDamage(amount: number) {
   }
 }
 
-/** #8: Repair ship at city */
+/** Repair ship at city */
 export function repairShip(): { cost: number; repaired: number } | null {
   const missing = state.shipMaxHp - state.shipHp;
   if (missing <= 0) return null;
@@ -295,7 +341,7 @@ export function repairShip(): { cost: number; repaired: number } | null {
   return { cost, repaired };
 }
 
-/** #14: Purchase a ship upgrade */
+/** Purchase a ship upgrade */
 export function purchaseUpgrade(upgradeId: string): boolean {
   if (state.upgrades.includes(upgradeId)) return false;
   const upgrade = SHIP_UPGRADES.find((u) => u.id === upgradeId);
@@ -324,7 +370,7 @@ export function purchaseUpgrade(upgradeId: string): boolean {
   return true;
 }
 
-/** #16: Increase faction reputation from trading */
+/** Increase faction reputation from trading */
 export function addFactionReputation(faction: string, amount: number) {
   const current = state.factionReputation[faction] || 0;
   setState({
@@ -335,7 +381,7 @@ export function addFactionReputation(faction: string, amount: number) {
   });
 }
 
-/** #11: Add entry to trade log */
+/** Add entry to trade log */
 export function addTradeLogEntry(entry: Omit<TradeLogEntry, "id" | "timestamp">) {
   const id = ++notifCounter;
   const log = [...state.tradeLog, { ...entry, id, timestamp: state.gameTime }];
@@ -344,7 +390,7 @@ export function addTradeLogEntry(entry: Omit<TradeLogEntry, "id" | "timestamp">)
   setState({ tradeLog: log });
 }
 
-/** #13: Generate a random trade contract */
+/** Generate a random trade contract */
 export function generateContract(cities: CityData[]): TradeContract | null {
   const discovered = cities.filter((c) => state.discoveredCities.includes(c.id));
   if (discovered.length < 2) return null;
@@ -377,7 +423,7 @@ export function generateContract(cities: CityData[]): TradeContract | null {
   return contract;
 }
 
-/** #13: Check and fulfill contracts when selling at a city */
+/** Check and fulfill contracts when selling at a city */
 export function checkContracts(cityId: string, itemId: string, quantity: number): number {
   let bonusEarned = 0;
   const updatedContracts = state.contracts.map((c) => {
@@ -415,7 +461,7 @@ export function cleanExpiredContracts() {
   }
 }
 
-/** #9: Validate and load game with fallback */
+/** Validate and load game with fallback */
 export function saveGame() {
   try {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -493,7 +539,7 @@ export function addFloatingText(text: string, color: FloatingText["color"]) {
   activeTimers.add(timer);
 }
 
-/** #15: Update storm state */
+/** Update storm state */
 export function updateStorm(delta: number) {
   const newTime = state.gameTime + delta;
   let stormTimer = state.stormTimer + delta;

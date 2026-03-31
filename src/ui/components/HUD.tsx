@@ -14,6 +14,7 @@ import { MilestoneToast } from "./MilestoneToast";
 import { BattlePanel } from "./BattlePanel";
 import { CrewPanel } from "./CrewPanel";
 import { ColonyPanel } from "./ColonyPanel";
+import { CityPanel } from "./CityPanel";
 import { MILESTONES, RANK_NAMES } from "../../game/systems/CampaignSystem";
 import { getBattleState } from "../../game/systems/BattleSystem";
 
@@ -24,6 +25,9 @@ export function HUD() {
   const cargoWeight = getCargoWeight();
   const currentCity = state.currentCity
     ? CITIES.find((c) => c.id === state.currentCity)
+    : null;
+  const currentPlayerCity = state.currentPlayerCity
+    ? state.playerCities.find((c) => c.id === state.currentPlayerCity) || null
     : null;
   const [showPanel, setShowPanel] = useState<PanelType>(null);
 
@@ -82,8 +86,11 @@ export function HUD() {
       {showPanel === "log" && <TradeLogPanel onClose={closePanel} />}
       {showPanel === "contracts" && <ContractsPanel onClose={closePanel} />}
 
+      {/* ── Player city panel ── */}
+      {currentPlayerCity && <CityPanel city={currentPlayerCity} />}
+
       {/* ── City trade + crew panel ── */}
-      {currentCity && (
+      {currentCity && !currentPlayerCity && (
         <>
           <TradePanel city={currentCity} />
           <CrewPanel />
@@ -91,7 +98,7 @@ export function HUD() {
       )}
 
       {/* ── Colony panel when near outpost ── */}
-      {state.currentOutpost && <ColonyPanel />}
+      {state.currentOutpost && !currentPlayerCity && <ColonyPanel />}
 
       {/* ── Battle panel ── */}
       {getBattleState().active && <BattlePanel />}

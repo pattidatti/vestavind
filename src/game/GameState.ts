@@ -3,6 +3,8 @@ import { ITEMS } from "./data/items";
 import type { ItemData } from "./data/items";
 import { TILE_SIZE } from "./constants";
 import type { CrewMember } from "./data/crew";
+import { getBuildingType, BUILDING_TYPES } from "./data/buildings";
+import type { BuildingType } from "./data/buildings";
 
 const SPAWN_TILE_X = 97;
 const SPAWN_TILE_Y = 36;
@@ -56,7 +58,8 @@ export interface ShipUpgrade {
 
 export interface OutpostBuilding {
   buildingId: string;
-  productionTimer: number;
+  level: number;
+  productionAccumulator: number; // fractional items produced so far
 }
 
 export interface Outpost {
@@ -66,6 +69,23 @@ export interface Outpost {
   y: number;
   buildings: OutpostBuilding[];
   assignedCrew: number;
+}
+
+/** A player-owned city with buildings and local storage */
+export interface PlayerCity {
+  id: string;
+  name: string;
+  x: number; // tile x
+  y: number; // tile y
+  buildings: CityBuilding[];
+  storage: Record<string, number>; // itemId -> quantity
+  storageCapacity: number; // base capacity (lager buildings add more)
+}
+
+export interface CityBuilding {
+  buildingId: string;
+  level: number; // 1-indexed (level 1 = first tier)
+  productionAccumulator: number; // fractional items accumulated
 }
 
 export interface GameState {
@@ -99,6 +119,8 @@ export interface GameState {
   stormIntensity: number;
   outposts: Outpost[];
   conqueredCities: string[];
+  playerCities: PlayerCity[];
+  currentPlayerCity: string | null; // id of player city we're docked at
 }
 
 let notifCounter = 0;
@@ -185,6 +207,21 @@ const INITIAL_STATE: GameState = {
   stormIntensity: 0,
   outposts: [],
   conqueredCities: [],
+  playerCities: [
+    {
+      id: "hjemby",
+      name: "Hjemhavn",
+      x: SPAWN_TILE_X,
+      y: SPAWN_TILE_Y,
+      buildings: [
+        { buildingId: "gård", level: 1, productionAccumulator: 0 },
+        { buildingId: "fiskeri", level: 1, productionAccumulator: 0 },
+      ],
+      storage: { korn: 5, fisk: 3 },
+      storageCapacity: 30,
+    },
+  ],
+  currentPlayerCity: null,
 };
 
 let state: GameState = { ...INITIAL_STATE };
@@ -494,6 +531,19 @@ export function loadGame(): boolean {
         notifications: [],
         floatingTexts: [],
       };
+      // Migrate old outpost buildings (productionTimer -> level/productionAccumulator)
+      for (const outpost of state.outposts) {
+        for (let i = 0; i < outpost.buildings.length; i++) {
+          const b = outpost.buildings[i] as unknown as Record<string, unknown>;
+          if (!("level" in b)) {
+            outpost.buildings[i] = {
+              buildingId: b.buildingId as string,
+              level: 1,
+              productionAccumulator: 0,
+            };
+          }
+        }
+      }
       notifyListeners();
       return true;
     }
@@ -506,7 +556,16 @@ export function loadGame(): boolean {
 export function resetGame() {
   for (const t of activeTimers) clearTimeout(t);
   activeTimers.clear();
-  state = { ...INITIAL_STATE, cargo: [], factionReputation: { ...INITIAL_STATE.factionReputation } };
+  state = {
+    ...INITIAL_STATE,
+    cargo: [],
+    factionReputation: { ...INITIAL_STATE.factionReputation },
+    playerCities: INITIAL_STATE.playerCities.map((c) => ({
+      ...c,
+      buildings: c.buildings.map((b) => ({ ...b })),
+      storage: { ...c.storage },
+    })),
+  };
   localStorage.removeItem("vestavind_save");
   notifyListeners();
 }
@@ -579,4 +638,236 @@ export function getMaxBuyQuantity(city: CityData, item: ItemData): number {
   const currentWeight = getCargoWeight();
   const maxByWeight = Math.floor((state.cargoCapacity - currentWeight) / item.weight);
   return Math.max(0, Math.min(maxByMoney, maxByWeight));
+}
+
+// ── Player City Functions ──
+
+/** Get total storage capacity for a player city (base + lager buildings) */
+export function getCityStorageCapacity(city: PlayerCity): number {
+  let cap = city.storageCapacity;
+  for (const b of city.buildings) {
+    const bt = getBuildingType(b.buildingId);
+    if (bt?.effect === "storage" && bt.effectPerLevel) {
+      cap += bt.effectPerLevel[b.level - 1] || 0;
+    }
+  }
+  return cap;
+}
+
+/** Get total items currently stored in a city */
+export function getCityStorageUsed(city: PlayerCity): number {
+  return Object.values(city.storage).reduce((sum, qty) => sum + qty, 0);
+}
+
+/** Build a new building in a player city */
+export function buildInCity(cityId: string, buildingId: string): boolean {
+  const city = state.playerCities.find((c) => c.id === cityId);
+  if (!city) return false;
+
+  const bt = getBuildingType(buildingId);
+  if (!bt) return false;
+
+  // Can't build duplicate production buildings (can have multiple lager/marked though)
+  if (bt.produces && city.buildings.some((b) => b.buildingId === buildingId)) return false;
+
+  const levelData = bt.levels[0];
+  if (!levelData) return false;
+
+  // Check costs — use city storage for materials
+  if (state.dukater < levelData.costDukater) return false;
+  for (const mat of levelData.costMaterials) {
+    const has = (city.storage[mat.itemId] || 0);
+    if (has < mat.quantity) return false;
+  }
+
+  // Deduct costs
+  const newStorage = { ...city.storage };
+  for (const mat of levelData.costMaterials) {
+    newStorage[mat.itemId] = (newStorage[mat.itemId] || 0) - mat.quantity;
+    if (newStorage[mat.itemId] <= 0) delete newStorage[mat.itemId];
+  }
+
+  const newBuilding: CityBuilding = {
+    buildingId,
+    level: 1,
+    productionAccumulator: 0,
+  };
+
+  const updatedCity: PlayerCity = {
+    ...city,
+    buildings: [...city.buildings, newBuilding],
+    storage: newStorage,
+  };
+
+  setState({
+    dukater: state.dukater - levelData.costDukater,
+    playerCities: state.playerCities.map((c) => (c.id === cityId ? updatedCity : c)),
+  });
+
+  addNotification(`${bt.name} bygget i ${city.name}!`, "success");
+  return true;
+}
+
+/** Upgrade a building in a player city */
+export function upgradeBuilding(cityId: string, buildingIndex: number): boolean {
+  const city = state.playerCities.find((c) => c.id === cityId);
+  if (!city) return false;
+
+  const building = city.buildings[buildingIndex];
+  if (!building) return false;
+
+  const bt = getBuildingType(building.buildingId);
+  if (!bt) return false;
+
+  const nextLevel = building.level + 1;
+  if (nextLevel > bt.levels.length) return false;
+
+  const levelData = bt.levels[nextLevel - 1];
+  if (state.dukater < levelData.costDukater) return false;
+  for (const mat of levelData.costMaterials) {
+    if ((city.storage[mat.itemId] || 0) < mat.quantity) return false;
+  }
+
+  // Deduct costs
+  const newStorage = { ...city.storage };
+  for (const mat of levelData.costMaterials) {
+    newStorage[mat.itemId] = (newStorage[mat.itemId] || 0) - mat.quantity;
+    if (newStorage[mat.itemId] <= 0) delete newStorage[mat.itemId];
+  }
+
+  const newBuildings = city.buildings.map((b, i) =>
+    i === buildingIndex ? { ...b, level: nextLevel } : b
+  );
+
+  setState({
+    dukater: state.dukater - levelData.costDukater,
+    playerCities: state.playerCities.map((c) =>
+      c.id === cityId ? { ...c, buildings: newBuildings, storage: newStorage } : c
+    ),
+  });
+
+  addNotification(`${bt.name} oppgradert til nivå ${nextLevel}!`, "success");
+  return true;
+}
+
+/** Transfer items from player city storage to ship cargo */
+export function loadFromCity(cityId: string, itemId: string, quantity: number): boolean {
+  const city = state.playerCities.find((c) => c.id === cityId);
+  if (!city) return false;
+
+  const available = city.storage[itemId] || 0;
+  const qty = Math.min(quantity, available);
+  if (qty <= 0) return false;
+
+  if (!addCargo(itemId, qty)) return false;
+
+  const newStorage = { ...city.storage };
+  newStorage[itemId] = (newStorage[itemId] || 0) - qty;
+  if (newStorage[itemId] <= 0) delete newStorage[itemId];
+
+  setState({
+    playerCities: state.playerCities.map((c) =>
+      c.id === cityId ? { ...c, storage: newStorage } : c
+    ),
+  });
+
+  return true;
+}
+
+/** Transfer items from ship cargo to player city storage */
+export function unloadToCity(cityId: string, itemId: string, quantity: number): boolean {
+  const city = state.playerCities.find((c) => c.id === cityId);
+  if (!city) return false;
+
+  const existing = state.cargo.find((c) => c.itemId === itemId);
+  if (!existing) return false;
+  const qty = Math.min(quantity, existing.quantity);
+  if (qty <= 0) return false;
+
+  // Check storage capacity
+  const totalCap = getCityStorageCapacity(city);
+  const used = getCityStorageUsed(city);
+  const canStore = Math.min(qty, totalCap - used);
+  if (canStore <= 0) return false;
+
+  if (!removeCargo(itemId, canStore)) return false;
+
+  const newStorage = { ...city.storage };
+  newStorage[itemId] = (newStorage[itemId] || 0) + canStore;
+
+  setState({
+    playerCities: state.playerCities.map((c) =>
+      c.id === cityId ? { ...c, storage: newStorage } : c
+    ),
+  });
+
+  return true;
+}
+
+/** Tick production for all player cities (called from game loop) */
+export function updateCityProduction(deltaSec: number) {
+  const cities = state.playerCities;
+  let changed = false;
+
+  const updatedCities = cities.map((city) => {
+    const totalCap = getCityStorageCapacity(city);
+    const used = getCityStorageUsed(city);
+    if (used >= totalCap) return city; // storage full, no production
+
+    let cityChanged = false;
+    const newStorage = { ...city.storage };
+    const newBuildings = city.buildings.map((b) => {
+      const bt = getBuildingType(b.buildingId);
+      if (!bt || !bt.produces || bt.levels.length === 0) return b;
+
+      const levelData = bt.levels[b.level - 1];
+      if (!levelData || levelData.productionRate <= 0) return b;
+
+      const newAcc = b.productionAccumulator + levelData.productionRate * deltaSec;
+      const produced = Math.floor(newAcc);
+
+      if (produced > 0) {
+        // Check storage space
+        const currentUsed = Object.values(newStorage).reduce((s, q) => s + q, 0);
+        const canProduce = Math.min(produced, totalCap - currentUsed);
+        if (canProduce > 0) {
+          newStorage[bt.produces] = (newStorage[bt.produces] || 0) + canProduce;
+          cityChanged = true;
+          return { ...b, productionAccumulator: newAcc - produced };
+        }
+        // Storage full — cap accumulator at 1 to resume when space frees
+        return { ...b, productionAccumulator: Math.min(newAcc, 1) };
+      }
+
+      return { ...b, productionAccumulator: newAcc };
+    });
+
+    if (cityChanged) {
+      changed = true;
+      return { ...city, buildings: newBuildings, storage: newStorage };
+    }
+    // Still update accumulators even if nothing was produced
+    const accChanged = newBuildings.some((b, i) => b.productionAccumulator !== city.buildings[i].productionAccumulator);
+    if (accChanged) {
+      changed = true;
+      return { ...city, buildings: newBuildings };
+    }
+    return city;
+  });
+
+  if (changed) {
+    setState({ playerCities: updatedCities });
+  }
+}
+
+/** Get available building types that can be built in a city */
+export function getAvailableBuildings(city: PlayerCity): BuildingType[] {
+  return BUILDING_TYPES.filter((bt) => {
+    // Production buildings: only one of each type
+    if (bt.produces) {
+      return !city.buildings.some((b) => b.buildingId === bt.id);
+    }
+    // Utility buildings: allow multiple? For now allow one of each
+    return !city.buildings.some((b) => b.buildingId === bt.id);
+  });
 }

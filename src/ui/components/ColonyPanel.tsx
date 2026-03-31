@@ -17,14 +17,6 @@ export function ColonyPanel() {
   const totalAssigned = state.outposts.reduce((s, o) => s + o.assignedCrew, 0);
   const availableCrew = state.crew.length - totalAssigned;
 
-  // Calculate crew needed for current buildings
-  let crewNeeded = 0;
-  for (const b of outpost.buildings) {
-    const bt = getBuildingType(b.buildingId);
-    if (bt) crewNeeded += bt.crewRequired;
-  }
-  const operational = outpost.assignedCrew >= crewNeeded;
-
   function handleBuild(buildingId: string) {
     uiColonySystem.buildBuilding(outpost!.id, buildingId);
   }
@@ -44,10 +36,7 @@ export function ColonyPanel() {
         <div>
           <h2 className="text-green-200 text-base font-bold">{outpost.name}</h2>
           <p className="text-green-200/50 text-xs">
-            Mannskap: {outpost.assignedCrew}/{crewNeeded} (trengs)
-            {!operational && (
-              <span className="text-red-400 ml-1">— Trenger mer!</span>
-            )}
+            Mannskap: {outpost.assignedCrew}
           </p>
         </div>
         <button
@@ -91,25 +80,27 @@ export function ColonyPanel() {
             {outpost.buildings.map((b, i) => {
               const bt = getBuildingType(b.buildingId);
               if (!bt) return null;
-              const pct = Math.min(
-                100,
-                Math.round((b.productionTimer / bt.productionTime) * 100)
-              );
+              const levelData = bt.levels[Math.min(b.level - 1, bt.levels.length - 1)];
+              const pct = levelData && levelData.productionRate > 0
+                ? Math.min(100, Math.round(b.productionAccumulator * 100))
+                : 0;
               return (
                 <div key={i} className="py-1.5 border-t border-green-900/20">
                   <div className="flex justify-between text-green-100 text-xs">
-                    <span className="font-bold">{bt.name}</span>
+                    <span className="font-bold">{bt.icon} {bt.name} Lv.{b.level}</span>
                     <span className="text-green-200/50">
-                      → {bt.produces}
+                      {bt.produces ? `→ ${bt.produces}` : bt.effect || ""}
                     </span>
                   </div>
                   {/* Progress bar */}
-                  <div className="w-full h-1.5 bg-gray-800 rounded mt-1 overflow-hidden">
-                    <div
-                      className="h-full bg-green-600 transition-all"
-                      style={{ width: `${operational ? pct : 0}%` }}
-                    />
-                  </div>
+                  {bt.produces && (
+                    <div className="w-full h-1.5 bg-gray-800 rounded mt-1 overflow-hidden">
+                      <div
+                        className="h-full bg-green-600 transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -121,15 +112,17 @@ export function ColonyPanel() {
           <p className="text-green-200/60 text-xs font-bold mb-2">
             Bygg ny bygning
           </p>
-          {BUILDING_TYPES.map((bt) => {
+          {BUILDING_TYPES.filter((bt) => bt.produces !== null).map((bt) => {
+            const levelData = bt.levels[0];
+            if (!levelData) return null;
             const canAfford =
-              state.dukater >= bt.costDukater &&
-              bt.costMaterials.every((m) => {
+              state.dukater >= levelData.costDukater &&
+              levelData.costMaterials.every((m) => {
                 const has = state.cargo.find((c) => c.itemId === m.itemId);
                 return has && has.quantity >= m.quantity;
               });
 
-            const matText = bt.costMaterials
+            const matText = levelData.costMaterials
               .map((m) => `${m.quantity} ${m.itemId}`)
               .join(", ");
 
@@ -140,13 +133,10 @@ export function ColonyPanel() {
               >
                 <div className="flex-1 min-w-0">
                   <p className="text-green-100 text-xs font-bold">
-                    {bt.name}
-                    <span className="text-green-200/40 font-normal ml-1">
-                      ({bt.crewRequired} mann)
-                    </span>
+                    {bt.icon} {bt.name}
                   </p>
                   <p className="text-green-200/40 text-[10px] truncate">
-                    {bt.costDukater}d + {matText}
+                    {levelData.costDukater}d + {matText}
                   </p>
                 </div>
                 <button

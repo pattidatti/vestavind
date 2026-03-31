@@ -51,6 +51,14 @@ export class ColonySystem {
       }
     }
 
+    // Check distance from player cities
+    for (const pc of state.playerCities) {
+      const dist = Math.sqrt((pc.x - tileX) ** 2 + (pc.y - tileY) ** 2);
+      if (dist < MIN_DISTANCE_FROM_OUTPOST) {
+        return { ok: false, reason: `For nær ${pc.name}` };
+      }
+    }
+
     // Check resources
     if (state.dukater < FOUND_COST_DUKATER) {
       return { ok: false, reason: `Trenger ${FOUND_COST_DUKATER} dukater` };
@@ -96,25 +104,28 @@ export class ColonySystem {
     if (!outpost) return false;
 
     const bType = getBuildingType(buildingId);
-    if (!bType) return false;
+    if (!bType || bType.levels.length === 0) return false;
+
+    const levelData = bType.levels[0];
 
     // Check cost
-    if (state.dukater < bType.costDukater) return false;
-    for (const mat of bType.costMaterials) {
+    if (state.dukater < levelData.costDukater) return false;
+    for (const mat of levelData.costMaterials) {
       const has = state.cargo.find((c) => c.itemId === mat.itemId);
       if (!has || has.quantity < mat.quantity) return false;
     }
 
     // Deduct cost
-    for (const mat of bType.costMaterials) {
+    for (const mat of levelData.costMaterials) {
       removeCargo(mat.itemId, mat.quantity);
     }
-    setState({ dukater: getState().dukater - bType.costDukater });
+    setState({ dukater: getState().dukater - levelData.costDukater });
 
     // Add building
     const building: OutpostBuilding = {
       buildingId,
-      productionTimer: 0,
+      level: 1,
+      productionAccumulator: 0,
     };
     outpost.buildings.push(building);
     setState({ outposts: [...getState().outposts] }); // trigger update
@@ -124,37 +135,23 @@ export class ColonySystem {
   /** Tick production for all outposts */
   update(delta: number): void {
     const state = getState();
+    const deltaSec = delta / 1000;
     let changed = false;
 
     for (const outpost of state.outposts) {
-      // Calculate total crew needed for all buildings
-      let crewNeeded = 0;
-      for (const b of outpost.buildings) {
-        const bType = getBuildingType(b.buildingId);
-        if (bType) crewNeeded += bType.crewRequired;
-      }
-
-      // If not enough crew assigned, skip production
-      if (outpost.assignedCrew < crewNeeded) continue;
-
       for (const building of outpost.buildings) {
         const bType = getBuildingType(building.buildingId);
-        if (!bType) continue;
+        if (!bType || !bType.produces) continue;
 
-        building.productionTimer += delta;
+        const levelData = bType.levels[Math.min(building.level - 1, bType.levels.length - 1)];
+        if (!levelData || levelData.productionRate <= 0) continue;
 
-        if (building.productionTimer >= bType.productionTime) {
-          building.productionTimer -= bType.productionTime;
+        building.productionAccumulator += levelData.productionRate * deltaSec;
 
-          // Check raw material requirement
-          if (bType.requires) {
-            const has = state.cargo.find((c) => c.itemId === bType.requires!.itemId);
-            if (!has || has.quantity < bType.requires.quantity) continue;
-            removeCargo(bType.requires.itemId, bType.requires.quantity);
-          }
-
-          // Produce
-          addCargo(bType.produces, 1);
+        if (building.productionAccumulator >= 1) {
+          const produced = Math.floor(building.productionAccumulator);
+          building.productionAccumulator -= produced;
+          addCargo(bType.produces, produced);
           changed = true;
         }
       }

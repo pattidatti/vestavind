@@ -20,6 +20,7 @@ import {
   generateContract,
   cleanExpiredContracts,
   getCityPrice,
+  updateCityProduction,
 } from "../GameState";
 import { ITEMS } from "../data/items";
 import { findPath, smoothPath, findNearestWater } from "../systems/Pathfinding";
@@ -185,6 +186,9 @@ export class WorldScene extends Phaser.Scene {
 
     // Render existing outposts from saved state
     this.renderOutposts();
+
+    // Render player cities
+    this.renderPlayerCities();
 
     // Initialize fog
     this.initFog();
@@ -605,6 +609,12 @@ export class WorldScene extends Phaser.Scene {
     // Update colony production
     this.colonySystem.update(delta);
 
+    // Update player city production
+    updateCityProduction(delta / 1000);
+
+    // Check player city proximity
+    this.checkPlayerCityProximity();
+
     // Auto-save every 30 seconds
     this.autoSaveTimer += delta;
     if (this.autoSaveTimer > 30000) {
@@ -914,6 +924,47 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  private renderPlayerCities() {
+    const state = getState();
+    for (const pc of state.playerCities) {
+      const pos = this.findCoastalPosition(pc.x, pc.y);
+      const pixelX = pos.x * TILE_SIZE + TILE_SIZE / 2;
+      const pixelY = pos.y * TILE_SIZE + TILE_SIZE / 2;
+
+      // Use city texture with player tint
+      const sprite = this.add.sprite(pixelX, pixelY, "city");
+      sprite.setDepth(5);
+      sprite.setTint(0x44ddff); // cyan tint for player cities
+      sprite.setInteractive({ useHandCursor: true });
+      sprite.on("pointerdown", () => {
+        const dist = Phaser.Math.Distance.Between(
+          this.ship.x, this.ship.y, pixelX, pixelY
+        );
+        if (dist < TILE_SIZE * 4) {
+          setState({ currentPlayerCity: pc.id, currentCity: null, currentOutpost: null });
+        }
+      });
+      this.entityLayer.add(sprite);
+
+      // Label
+      const label = this.add.text(
+        pixelX,
+        pixelY - TILE_SIZE,
+        pc.name,
+        {
+          fontSize: "7px",
+          color: "#44ddff",
+          fontFamily: "monospace",
+          stroke: "#000000",
+          strokeThickness: 2,
+        }
+      );
+      label.setOrigin(0.5, 1);
+      label.setDepth(6);
+      this.entityLayer.add(label);
+    }
+  }
+
   private addOutpostSprite(outpost: { id: string; name: string; x: number; y: number }) {
     const sprite = this.add.sprite(
       outpost.x * TILE_SIZE + TILE_SIZE / 2,
@@ -1009,6 +1060,34 @@ export class WorldScene extends Phaser.Scene {
 
     if (state.currentOutpost && nearOutpost !== state.currentOutpost) {
       setState({ currentOutpost: null });
+    }
+  }
+
+  private checkPlayerCityProximity() {
+    const state = getState();
+    let nearCity: string | null = null;
+
+    for (const pc of state.playerCities) {
+      const pos = this.findCoastalPosition(pc.x, pc.y);
+      const pcPixelX = pos.x * TILE_SIZE + TILE_SIZE / 2;
+      const pcPixelY = pos.y * TILE_SIZE + TILE_SIZE / 2;
+      const dist = Phaser.Math.Distance.Between(
+        this.ship.x, this.ship.y, pcPixelX, pcPixelY
+      );
+
+      if (dist < TILE_SIZE * 4) {
+        nearCity = pc.id;
+      }
+    }
+
+    // If we moved away from a player city, close city panel
+    if (state.currentPlayerCity && nearCity !== state.currentPlayerCity) {
+      setState({ currentPlayerCity: null });
+    }
+
+    // Auto-dock at player city if close and not already docked somewhere
+    if (nearCity && !state.currentPlayerCity && !state.currentCity && !state.currentOutpost) {
+      setState({ currentPlayerCity: nearCity });
     }
   }
 

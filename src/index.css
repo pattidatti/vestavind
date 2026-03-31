@@ -18,3 +18,63 @@ body,
 canvas {
   display: block;
 }
+
+/* Floating text animation (trade feedback) */
+@keyframes float-up {
+  0% {
+    opacity: 1;
+    transform: translateY(0) translateX(-50%);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-40px) translateX(-50%);
+  }
+}
+
+.animate-float-up {
+  animation: float-up 1.4s ease-out forwards;
+}
+
+/* Toast notification slide-in */
+@keyframes toast-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-in 0.25s ease-out;
+}
+
+/* Fade in for tooltips */
+@keyframes fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.15s ease-out;
+}
+
+/* Pulsing HP bar when low */
+@keyframes pulse-hp {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.animate-pulse-hp {
+  animation: pulse-hp 1s ease-in-out infinite;
+}

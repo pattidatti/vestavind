@@ -7,6 +7,18 @@ export interface Cargo {
   quantity: number;
 }
 
+export interface GameNotification {
+  id: number;
+  message: string;
+  type: "info" | "success" | "warning";
+}
+
+export interface FloatingText {
+  id: number;
+  text: string;
+  color: "green" | "red";
+}
+
 export interface GameState {
   dukater: number;
   cargo: Cargo[];
@@ -18,7 +30,11 @@ export interface GameState {
   currentCity: string | null;
   playerX: number;
   playerY: number;
+  notifications: GameNotification[];
+  floatingTexts: FloatingText[];
 }
+
+let notifCounter = 0;
 
 const INITIAL_STATE: GameState = {
   dukater: 200,
@@ -31,6 +47,8 @@ const INITIAL_STATE: GameState = {
   currentCity: null,
   playerX: 97 * 16, // Start near Havneby
   playerY: 36 * 16,
+  notifications: [],
+  floatingTexts: [],
 };
 
 let state: GameState = { ...INITIAL_STATE };
@@ -123,7 +141,9 @@ export function getCityPrice(city: CityData, item: ItemData): { buy: number; sel
 
 export function saveGame() {
   try {
-    localStorage.setItem("vestavind_save", JSON.stringify(state));
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { notifications, floatingTexts, ...saveable } = state;
+    localStorage.setItem("vestavind_save", JSON.stringify(saveable));
   } catch (e) {
     console.warn("Kunne ikke lagre spill:", e);
   }
@@ -147,4 +167,28 @@ export function resetGame() {
   state = { ...INITIAL_STATE, cargo: [] };
   localStorage.removeItem("vestavind_save");
   notifyListeners();
+}
+
+export function addNotification(message: string, type: GameNotification["type"] = "info") {
+  const id = ++notifCounter;
+  setState({
+    notifications: [...state.notifications, { id, message, type }],
+  });
+  setTimeout(() => {
+    setState({
+      notifications: state.notifications.filter((n) => n.id !== id),
+    });
+  }, 3000);
+}
+
+export function addFloatingText(text: string, color: FloatingText["color"]) {
+  const id = ++notifCounter;
+  setState({
+    floatingTexts: [...state.floatingTexts, { id, text, color }],
+  });
+  setTimeout(() => {
+    setState({
+      floatingTexts: state.floatingTexts.filter((f) => f.id !== id),
+    });
+  }, 1500);
 }

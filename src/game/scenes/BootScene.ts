@@ -114,5 +114,12 @@ export class BootScene extends Phaser.Scene {
     windGfx.fillTriangle(8, 0, 2, 12, 14, 12);
     windGfx.generateTexture("wind_arrow", TILE_SIZE, TILE_SIZE);
     windGfx.destroy();
+
+    // Wake particle (small white dot)
+    const wakeGfx = this.make.graphics({ x: 0, y: 0 });
+    wakeGfx.fillStyle(0xaaddff);
+    wakeGfx.fillCircle(2, 2, 2);
+    wakeGfx.generateTexture("wake_particle", 4, 4);
+    wakeGfx.destroy();
   }
 }

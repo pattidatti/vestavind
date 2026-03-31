@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type { CityData } from "../../game/data/cities";
 import { ITEMS } from "../../game/data/items";
 import {
@@ -20,6 +20,7 @@ import {
 import { useGameState } from "../hooks/useGameState";
 import { Tooltip } from "./Tooltip";
 import { FACTION_COLORS, FACTION_NAMES } from "../../game/data/factions";
+import { ProgressBar } from "./ProgressBar";
 
 type Tab = "handel" | "verft";
 
@@ -33,6 +34,18 @@ export function TradePanel({ city }: TradePanelProps) {
   const factionColor = FACTION_COLORS[city.faction] || "#888";
   const factionName = FACTION_NAMES[city.faction] || city.faction;
   const rep = state.factionReputation[city.faction] || 0;
+
+  function handleClose() {
+    setState({ currentCity: null });
+  }
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, []);
 
   function handleBuy(itemId: string, qty: number) {
     const item = ITEMS.find((i) => i.id === itemId)!;
@@ -91,51 +104,74 @@ export function TradePanel({ city }: TradePanelProps) {
     }
   }
 
-  function handleClose() {
-    setState({ currentCity: null });
-  }
-
   return (
-    <div className="pointer-events-auto absolute top-16 right-4 w-96 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl max-h-[calc(100vh-5rem)] overflow-y-auto">
-      {/* Header */}
-      <div className="px-4 py-3 border-b border-amber-900/40 flex items-center justify-between">
-        <div>
-          <h2 className="text-amber-200 text-base font-bold">{city.name}</h2>
-          <span className="text-xs" style={{ color: factionColor }}>
-            {factionName}
-            {rep > 0 && <span className="ml-1 text-amber-200/50">★{rep}</span>}
-          </span>
+    <div className="pointer-events-auto absolute top-4 right-4 bottom-20 w-[420px] animate-slide-in-right flex flex-col">
+      <div className="game-panel panel-ornament rounded-lg flex flex-col h-full">
+        {/* Header */}
+        <div className="game-panel-header rounded-t-lg px-4 py-3 shrink-0">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-display text-[var(--gold-light)] text-lg font-semibold tracking-wide">
+                {city.name}
+              </h2>
+              <div className="flex items-center gap-2 mt-0.5">
+                <div
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: factionColor, boxShadow: `0 0 6px ${factionColor}40` }}
+                />
+                <span className="text-xs font-medium" style={{ color: factionColor }}>
+                  {factionName}
+                </span>
+                {rep > 0 && (
+                  <span className="text-[var(--gold-dim)] text-xs">
+                    {"★".repeat(Math.min(Math.floor(rep / 20), 5))}
+                  </span>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={handleClose}
+              className="text-[var(--text-secondary)] hover:text-[var(--gold-light)] text-xl leading-none transition-colors w-7 h-7 flex items-center justify-center rounded hover:bg-white/5"
+              aria-label="Lukk"
+            >
+              &times;
+            </button>
+          </div>
         </div>
-        <button
-          onClick={handleClose}
-          aria-label="Lukk"
-          className="text-amber-200/50 hover:text-amber-200 text-lg leading-none"
-        >
-          &times;
-        </button>
-      </div>
 
-      {/* Tabs */}
-      <div className="flex border-b border-amber-900/40">
-        <button
-          onClick={() => setActiveTab("handel")}
-          className={`flex-1 py-2 text-xs ${activeTab === "handel" ? "text-amber-200 border-b-2 border-amber-400" : "text-amber-200/40 hover:text-amber-200/70"}`}
-        >
-          Handel
-        </button>
-        <button
-          onClick={() => setActiveTab("verft")}
-          className={`flex-1 py-2 text-xs ${activeTab === "verft" ? "text-amber-200 border-b-2 border-amber-400" : "text-amber-200/40 hover:text-amber-200/70"}`}
-        >
-          Verft
-        </button>
-      </div>
+        {/* Tabs */}
+        <div className="flex shrink-0 border-b border-[var(--border-wood)]">
+          <button
+            onClick={() => setActiveTab("handel")}
+            className={`flex-1 py-2.5 text-sm font-medium transition-all ${
+              activeTab === "handel"
+                ? "text-[var(--gold-light)] border-b-2 border-[var(--gold)] bg-white/[0.03]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.02]"
+            }`}
+          >
+            ⚓ Handel
+          </button>
+          <button
+            onClick={() => setActiveTab("verft")}
+            className={`flex-1 py-2.5 text-sm font-medium transition-all ${
+              activeTab === "verft"
+                ? "text-[var(--gold-light)] border-b-2 border-[var(--gold)] bg-white/[0.03]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.02]"
+            }`}
+          >
+            🔨 Verft
+          </button>
+        </div>
 
-      {activeTab === "handel" ? (
-        <TradeTab city={city} state={state} onBuy={handleBuy} onSell={handleSell} />
-      ) : (
-        <ShipyardTab state={state} onRepair={handleRepair} onUpgrade={handleUpgrade} />
-      )}
+        {/* Content */}
+        <div className="flex-1 overflow-y-auto game-scroll">
+          {activeTab === "handel" ? (
+            <TradeTab city={city} state={state} onBuy={handleBuy} onSell={handleSell} />
+          ) : (
+            <ShipyardTab state={state} onRepair={handleRepair} onUpgrade={handleUpgrade} />
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -151,125 +187,136 @@ function TradeTab({
   onBuy: (itemId: string, qty: number) => void;
   onSell: (itemId: string, qty: number) => void;
 }) {
-  return (
-    <>
-      <div className="p-3">
-        <table className="w-full">
-          <thead>
-            <tr className="text-amber-200/60 text-xs">
-              <th className="text-left pb-2">Vare</th>
-              <th className="text-right pb-2">Kjøp</th>
-              <th className="text-right pb-2">Selg</th>
-              <th className="text-right pb-2">Har</th>
-              <th className="pb-2"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {ITEMS.map((item) => {
-              const { buy, sell } = getCityPrice(city, item);
-              const owned =
-                state.cargo.find((c) => c.itemId === item.id)?.quantity || 0;
-              const produces = city.produces.includes(item.id);
-              const demands = city.demands.includes(item.id);
-              const maxBuy = getMaxBuyQuantity(city, item);
+  const cityContracts = state.contracts.filter((c) => c.targetCityId === state.currentCity);
 
-              return (
-                <tr
-                  key={item.id}
-                  className="border-t border-amber-900/20 text-amber-100"
-                >
-                  <td className="py-1.5 text-left">
-                    <Tooltip text={`${item.description} (vekt: ${item.weight})`}>
-                      <span
-                        className={
-                          produces
-                            ? "text-green-400"
-                            : demands
-                              ? "text-red-400"
-                              : ""
-                        }
-                      >
-                        {item.name}
-                        {produces && <span className="ml-1 text-xs text-green-400/60">↓</span>}
-                        {demands && <span className="ml-1 text-xs text-red-400/60">↑</span>}
-                      </span>
-                    </Tooltip>
-                  </td>
-                  <td className="py-1.5 text-right">{buy}d</td>
-                  <td className="py-1.5 text-right">{sell}d</td>
-                  <td className="py-1.5 text-right">{owned}</td>
-                  <td className="py-1.5 text-right">
-                    <div className="flex gap-0.5 justify-end">
-                      <button
-                        onClick={() => onBuy(item.id, 1)}
-                        disabled={maxBuy < 1}
-                        className="px-1 py-0.5 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-green-300 rounded text-xs"
-                        title="Kjøp 1"
-                      >
-                        +1
-                      </button>
-                      <button
-                        onClick={() => onBuy(item.id, 5)}
-                        disabled={maxBuy < 1}
-                        className="px-1 py-0.5 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-green-300 rounded text-xs"
-                        title="Kjøp 5"
-                      >
-                        +5
-                      </button>
-                      <button
-                        onClick={() => onBuy(item.id, maxBuy)}
-                        disabled={maxBuy < 1}
-                        className="px-1 py-0.5 bg-green-900/40 hover:bg-green-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-green-300 rounded text-xs"
-                        title="Kjøp maks"
-                      >
-                        Max
-                      </button>
-                      <button
-                        onClick={() => onSell(item.id, 1)}
-                        disabled={owned <= 0}
-                        className="px-1 py-0.5 bg-red-900/60 hover:bg-red-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-red-300 rounded text-xs ml-1"
-                        title="Selg 1"
-                      >
-                        -1
-                      </button>
-                      <button
-                        onClick={() => onSell(item.id, owned)}
-                        disabled={owned <= 0}
-                        className="px-1 py-0.5 bg-red-900/40 hover:bg-red-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-red-300 rounded text-xs"
-                        title="Selg alle"
-                      >
-                        Alle
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+  return (
+    <div className="p-3 space-y-2">
+      {/* Legend */}
+      <div className="flex items-center gap-3 px-1 pb-1 text-xs text-[var(--text-secondary)]">
+        <span><span className="text-emerald-400">▼</span> Produserer (billig)</span>
+        <span><span className="text-red-400">▲</span> Etterspør (dyrt)</span>
       </div>
+
+      {/* Item cards */}
+      {ITEMS.map((item) => {
+        const { buy, sell } = getCityPrice(city, item);
+        const owned = state.cargo.find((c) => c.itemId === item.id)?.quantity || 0;
+        const produces = city.produces.includes(item.id);
+        const demands = city.demands.includes(item.id);
+        const maxBuy = getMaxBuyQuantity(city, item);
+
+        return (
+          <div
+            key={item.id}
+            className="rounded-lg bg-white/[0.03] border border-white/[0.04] hover:bg-white/[0.05] transition-colors"
+          >
+            {/* Item header */}
+            <div className="px-3 pt-2.5 pb-1.5 flex items-center justify-between">
+              <Tooltip text={`${item.description} (vekt: ${item.weight})`}>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`text-sm font-medium ${
+                      produces
+                        ? "text-emerald-400"
+                        : demands
+                          ? "text-red-400"
+                          : "text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {item.name}
+                  </span>
+                  {produces && <span className="text-emerald-400/50 text-xs">▼ Prod.</span>}
+                  {demands && <span className="text-red-400/50 text-xs">▲ Ettersp.</span>}
+                </div>
+              </Tooltip>
+              {owned > 0 && (
+                <span className="text-[var(--gold-light)] text-xs font-mono">
+                  {owned} ombord
+                </span>
+              )}
+            </div>
+
+            {/* Prices + Actions */}
+            <div className="px-3 pb-2.5 flex items-center gap-3">
+              {/* Buy section */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-emerald-400/70 text-xs font-mono w-10 text-right">{buy}d</span>
+                <div className="flex gap-0.5">
+                  <button
+                    onClick={() => onBuy(item.id, 1)}
+                    disabled={maxBuy < 1}
+                    className="game-btn game-btn-buy rounded px-1.5 py-1 text-xs"
+                  >
+                    +1
+                  </button>
+                  <button
+                    onClick={() => onBuy(item.id, Math.min(5, maxBuy))}
+                    disabled={maxBuy < 1}
+                    className="game-btn game-btn-buy rounded px-1.5 py-1 text-xs"
+                  >
+                    +5
+                  </button>
+                  <button
+                    onClick={() => onBuy(item.id, maxBuy)}
+                    disabled={maxBuy < 1}
+                    className="game-btn game-btn-buy rounded px-1.5 py-1 text-xs opacity-80"
+                  >
+                    Max
+                  </button>
+                </div>
+              </div>
+
+              {/* Divider */}
+              <div className="w-px h-5 bg-[var(--border-wood)] opacity-40" />
+
+              {/* Sell section */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-red-400/70 text-xs font-mono w-10 text-right">{sell}d</span>
+                <div className="flex gap-0.5">
+                  <button
+                    onClick={() => onSell(item.id, 1)}
+                    disabled={owned <= 0}
+                    className="game-btn game-btn-sell rounded px-1.5 py-1 text-xs"
+                  >
+                    -1
+                  </button>
+                  <button
+                    onClick={() => onSell(item.id, owned)}
+                    disabled={owned <= 0}
+                    className="game-btn game-btn-sell rounded px-1.5 py-1 text-xs"
+                  >
+                    Alle
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
 
       {/* Active contracts for this city */}
-      {state.contracts.filter((c) => c.targetCityId === state.currentCity).length > 0 && (
-        <div className="px-3 pb-2">
-          <div className="text-xs text-amber-200/60 mb-1">Aktive kontrakter her:</div>
-          {state.contracts
-            .filter((c) => c.targetCityId === state.currentCity)
-            .map((c) => (
-              <div key={c.id} className="text-xs text-amber-100 bg-amber-900/20 rounded px-2 py-1 mb-1">
-                {c.itemName}: {c.delivered}/{c.quantity} levert — bonus: {c.reward}d
+      {cityContracts.length > 0 && (
+        <div className="mt-3">
+          <div className="panel-divider mb-3" />
+          <div className="text-xs text-[var(--text-secondary)] font-medium mb-2 px-1">
+            📋 Kontrakter for denne byen
+          </div>
+          {cityContracts.map((c) => (
+            <div
+              key={c.id}
+              className="rounded-lg bg-[var(--gold-dim)]/10 border border-[var(--gold-dim)]/20 px-3 py-2 mb-1.5"
+            >
+              <div className="flex justify-between text-xs">
+                <span className="text-[var(--text-primary)]">
+                  {c.itemName}: {c.delivered}/{c.quantity} levert
+                </span>
+                <span className="text-emerald-400 font-mono font-medium">+{c.reward}d</span>
               </div>
-            ))}
+            </div>
+          ))}
         </div>
       )}
-
-      {/* Legend */}
-      <div className="px-4 py-2 border-t border-amber-900/40 text-xs text-amber-200/40">
-        <span className="text-green-400">↓ Produserer</span> /{" "}
-        <span className="text-red-400">↑ Etterspør</span> |{" "}
-        Kjøp billig (↓), selg dyrt (↑)
-      </div>
-    </>
+    </div>
   );
 }
 
@@ -286,33 +333,45 @@ function ShipyardTab({
   const repairCost = state.shipMaxHp - state.shipHp;
 
   return (
-    <div className="p-3 space-y-3">
-      {/* Repair */}
+    <div className="p-3 space-y-4">
+      {/* Repair Section */}
       <div>
-        <div className="text-xs text-amber-200/60 mb-1">Reparasjon</div>
-        <div className="flex items-center justify-between bg-amber-900/20 rounded px-3 py-2">
-          <span className="text-amber-100 text-xs">
-            HP: {state.shipHp}/{state.shipMaxHp}
-            {needsRepair && <span className="text-red-400 ml-1">(~{repairCost}d)</span>}
-          </span>
-          <button
-            onClick={onRepair}
-            disabled={!needsRepair || state.dukater < 1}
-            className="px-2 py-1 bg-green-900/60 hover:bg-green-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-green-300 rounded text-xs"
-          >
-            Reparer
-          </button>
+        <div className="text-xs text-[var(--text-secondary)] font-medium mb-2 px-1 uppercase tracking-wider">
+          🔧 Reparasjon
+        </div>
+        <div className="rounded-lg bg-white/[0.03] border border-white/[0.04] px-3 py-3 space-y-2">
+          <ProgressBar
+            value={state.shipHp}
+            max={state.shipMaxHp}
+            label="Skrog"
+            invertThresholds
+          />
+          <div className="flex items-center justify-between">
+            <span className="text-[var(--text-secondary)] text-xs">
+              {needsRepair
+                ? `Kostnad: ~${repairCost}d`
+                : "Skipet er i god stand"}
+            </span>
+            <button
+              onClick={onRepair}
+              disabled={!needsRepair || state.dukater < 1}
+              className="game-btn game-btn-buy rounded-lg px-3 py-1.5 text-xs font-medium"
+            >
+              Reparer
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Upgrades */}
+      {/* Upgrades Section */}
       <div>
-        <div className="text-xs text-amber-200/60 mb-1">Oppgraderinger</div>
-        <div className="space-y-1">
+        <div className="text-xs text-[var(--text-secondary)] font-medium mb-2 px-1 uppercase tracking-wider">
+          ⚙️ Oppgraderinger
+        </div>
+        <div className="space-y-2">
           {SHIP_UPGRADES.map((upgrade) => {
             const owned = state.upgrades.includes(upgrade.id);
             const canBuy = !owned && state.dukater >= upgrade.cost;
-            // Check prerequisites
             const needsTier1 =
               (upgrade.id === "sail_2" && !state.upgrades.includes("sail_1")) ||
               (upgrade.id === "hull_2" && !state.upgrades.includes("hull_1")) ||
@@ -322,23 +381,41 @@ function ShipyardTab({
             return (
               <div
                 key={upgrade.id}
-                className={`flex items-center justify-between bg-amber-900/20 rounded px-3 py-2 ${owned ? "opacity-50" : ""}`}
+                className={`rounded-lg border px-3 py-2.5 transition-all ${
+                  owned
+                    ? "bg-emerald-900/10 border-emerald-800/20 opacity-60"
+                    : "bg-white/[0.03] border-white/[0.04] hover:bg-white/[0.05]"
+                }`}
               >
-                <div>
-                  <div className="text-amber-100 text-xs">{upgrade.name}</div>
-                  <div className="text-amber-200/40 text-xs">{upgrade.description}</div>
+                <div className="flex items-center justify-between">
+                  <div className="min-w-0">
+                    <div className="text-[var(--text-primary)] text-sm font-medium flex items-center gap-2">
+                      {upgrade.name}
+                      {owned && (
+                        <span className="text-emerald-400 text-[10px] font-bold bg-emerald-900/30 px-1.5 py-0.5 rounded">
+                          KJØPT
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[var(--text-secondary)] text-xs mt-0.5">
+                      {upgrade.description}
+                    </div>
+                    {needsTier1 && !owned && (
+                      <div className="text-[var(--gold-dim)] text-[10px] mt-1">
+                        Krever forrige nivå
+                      </div>
+                    )}
+                  </div>
+                  {!owned && (
+                    <button
+                      onClick={() => onUpgrade(upgrade.id)}
+                      disabled={!available}
+                      className="game-btn game-btn-gold rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap ml-3"
+                    >
+                      {upgrade.cost}d
+                    </button>
+                  )}
                 </div>
-                {owned ? (
-                  <span className="text-green-400 text-xs">Kjøpt</span>
-                ) : (
-                  <button
-                    onClick={() => onUpgrade(upgrade.id)}
-                    disabled={!available}
-                    className="px-2 py-1 bg-amber-900/60 hover:bg-amber-800/80 disabled:opacity-30 disabled:cursor-not-allowed text-amber-200 rounded text-xs whitespace-nowrap"
-                  >
-                    {upgrade.cost}d
-                  </button>
-                )}
               </div>
             );
           })}

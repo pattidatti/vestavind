@@ -1,49 +1,17 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { useGameState } from "../hooks/useGameState";
 import { getCargoWeight } from "../../game/GameState";
 import { CITIES } from "../../game/data/cities";
-import { ITEMS } from "../../game/data/items";
-import { getCityPrice } from "../../game/GameState";
-import { FACTION_COLORS } from "../../game/data/factions";
 import { TradePanel } from "./TradePanel";
 import { Notifications } from "./Notifications";
+import { ProgressBar } from "./ProgressBar";
+import { CargoPanel } from "./CargoPanel";
+import { CityMapPanel } from "./CityMapPanel";
+import { TradeLogPanel } from "./TradeLogPanel";
+import { ContractsPanel } from "./ContractsPanel";
 import { Tooltip } from "./Tooltip";
 
-function ProgressBar({
-  value,
-  max,
-  label,
-  invertThresholds,
-}: {
-  value: number;
-  max: number;
-  label: string;
-  invertThresholds?: boolean;
-}) {
-  const pct = Math.min((value / max) * 100, 100);
-  let color: string;
-  if (invertThresholds) {
-    color = pct <= 25 ? "bg-red-500" : pct <= 50 ? "bg-yellow-500" : "bg-green-500";
-  } else {
-    color = pct >= 85 ? "bg-red-500" : pct >= 60 ? "bg-yellow-500" : "bg-green-500";
-  }
-  const pulse = invertThresholds && pct <= 25;
-
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-amber-200 whitespace-nowrap">{label}</span>
-      <div className="relative w-20 h-2.5 bg-gray-700/80 rounded-full overflow-hidden">
-        <div
-          className={`absolute inset-y-0 left-0 rounded-full transition-all duration-300 ${color} ${pulse ? "animate-pulse-hp" : ""}`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <span className="text-amber-200/70 text-xs tabular-nums">
-        {value}/{max}
-      </span>
-    </div>
-  );
-}
+type PanelType = "cargo" | "cities" | "log" | "contracts" | null;
 
 export function HUD() {
   const state = useGameState();
@@ -51,85 +19,28 @@ export function HUD() {
   const currentCity = state.currentCity
     ? CITIES.find((c) => c.id === state.currentCity)
     : null;
-  const [showPanel, setShowPanel] = useState<"cargo" | "cities" | "log" | "contracts" | null>(null);
+  const [showPanel, setShowPanel] = useState<PanelType>(null);
 
+  const togglePanel = useCallback(
+    (panel: PanelType) => setShowPanel((prev) => (prev === panel ? null : panel)),
+    [],
+  );
   const closePanel = useCallback(() => setShowPanel(null), []);
-
-  useEffect(() => {
-    if (!showPanel) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closePanel();
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [showPanel, closePanel]);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-50">
-      {/* Top bar */}
-      <div className="pointer-events-auto absolute top-0 left-0 right-0 flex items-center justify-between px-4 py-2 bg-black/60 backdrop-blur-sm border-b border-amber-900/50 text-amber-200 font-mono text-sm">
-        <div className="flex items-center gap-6">
-          <Tooltip text="Valutaen din. Tjen mer ved handel!">
-            <span className="tabular-nums">{state.dukater} dukater</span>
-          </Tooltip>
-          <Tooltip text="Klikk for å se last. Tyngre varer tar mer plass.">
-            <button
-              onClick={() => setShowPanel(showPanel === "cargo" ? null : "cargo")}
-              className="cursor-pointer"
-            >
-              <ProgressBar
-                value={cargoWeight}
-                max={state.cargoCapacity}
-                label="Last"
-              />
-            </button>
-          </Tooltip>
-          <Tooltip text="Skipets helse. Repareres i havn.">
-            <ProgressBar value={state.shipHp} max={state.shipMaxHp} label="HP" invertThresholds />
-          </Tooltip>
-          {state.stormActive && (
-            <span className="text-red-400 text-xs animate-pulse-hp">STORM</span>
-          )}
-        </div>
-        <div className="flex items-center gap-3">
-          {state.contracts.length > 0 && (
-            <button
-              onClick={() => setShowPanel(showPanel === "contracts" ? null : "contracts")}
-              className="pointer-events-auto text-xs text-amber-200/70 hover:text-amber-200 cursor-pointer"
-            >
-              Kontrakter ({state.contracts.length})
-            </button>
-          )}
-          <button
-            onClick={() => setShowPanel(showPanel === "log" ? null : "log")}
-            className="pointer-events-auto text-xs text-amber-200/70 hover:text-amber-200 cursor-pointer"
-          >
-            Logg
-          </button>
-          <button
-            onClick={() => setShowPanel(showPanel === "cities" ? null : "cities")}
-            className="pointer-events-auto text-xs text-amber-200/70 hover:text-amber-200 cursor-pointer"
-          >
-            Byer ({state.discoveredCities.length}/{CITIES.length})
-          </button>
-        </div>
-      </div>
-
-      {/* Dropdown panels */}
-      {showPanel === "cargo" && <CargoPanel state={state} onClose={() => setShowPanel(null)} />}
-      {showPanel === "cities" && <CityMapPanel state={state} onClose={() => setShowPanel(null)} />}
-      {showPanel === "log" && <TradeLogPanel state={state} onClose={() => setShowPanel(null)} />}
-      {showPanel === "contracts" && <ContractsPanel state={state} onClose={() => setShowPanel(null)} />}
-
-      {/* Floating texts */}
+      {/* ── Floating texts ── */}
       {state.floatingTexts.length > 0 && (
-        <div className="absolute top-12 left-1/2 flex flex-col items-center gap-1 pointer-events-none">
+        <div className="absolute top-1/3 left-1/2 flex flex-col items-center gap-1 pointer-events-none">
           {state.floatingTexts.map((ft) => (
             <span
               key={ft.id}
-              className={`animate-float-up font-mono text-lg font-bold ${
-                ft.color === "green" ? "text-green-400" : "text-red-400"
+              className={`animate-float-up font-display text-xl font-bold drop-shadow-lg ${
+                ft.color === "green"
+                  ? "text-emerald-400"
+                  : "text-red-400"
               }`}
+              style={{ textShadow: "0 2px 8px rgba(0,0,0,0.6)" }}
             >
               {ft.text}
             </span>
@@ -137,176 +48,162 @@ export function HUD() {
         </div>
       )}
 
-      {/* Notifications */}
+      {/* ── Notifications ── */}
       <Notifications />
 
-      {/* City trade panel when nearby */}
+      {/* ── Side Panels ── */}
+      {showPanel === "cargo" && <CargoPanel onClose={closePanel} />}
+      {showPanel === "cities" && <CityMapPanel onClose={closePanel} />}
+      {showPanel === "log" && <TradeLogPanel onClose={closePanel} />}
+      {showPanel === "contracts" && <ContractsPanel onClose={closePanel} />}
+
+      {/* ── City trade panel ── */}
       {currentCity && <TradePanel city={currentCity} />}
 
-      {/* Controls hint */}
-      <div className="pointer-events-auto absolute bottom-4 left-4 text-amber-200/50 font-mono text-xs">
-        Klikk: Seil | WASD: Panorer kart | Mellomrom: Sentrer skip | Scroll: Zoom
-      </div>
-    </div>
-  );
-}
+      {/* ── Bottom HUD Bar ── */}
+      <div className="pointer-events-auto absolute bottom-0 left-0 right-0 animate-slide-in-up">
+        <div className="mx-auto max-w-4xl px-4 pb-3">
+          <div className="game-panel rounded-xl px-5 py-3">
+            {/* Brass top accent line */}
+            <div className="absolute top-0 left-6 right-6 h-px bg-gradient-to-r from-transparent via-[var(--border-brass)] to-transparent opacity-50" />
 
-/** #6: Inventory overview panel */
-function CargoPanel({ state, onClose }: { state: ReturnType<typeof useGameState>; onClose: () => void }) {
-  const cargoWeight = getCargoWeight();
-  return (
-    <div className="pointer-events-auto absolute top-10 left-4 w-64 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl">
-      <div className="px-3 py-2 border-b border-amber-900/40 flex justify-between items-center">
-        <span className="text-amber-200 text-xs font-bold">Last ({cargoWeight}/{state.cargoCapacity})</span>
-        <button onClick={onClose} aria-label="Lukk" className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
-      </div>
-      <div className="p-2">
-        {state.cargo.length === 0 ? (
-          <div className="text-amber-200/40 text-xs py-2 text-center">Tomt lasterom</div>
-        ) : (
-          state.cargo.map((c) => {
-            const item = ITEMS.find((i) => i.id === c.itemId);
-            if (!item) return null;
-            return (
-              <div key={c.itemId} className="flex justify-between text-xs text-amber-100 py-0.5">
-                <span>{item.name}</span>
-                <span className="text-amber-200/60">{c.quantity} stk (vekt: {c.quantity * item.weight})</span>
-              </div>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** #12: City map panel showing discovered cities and their trade profiles */
-function CityMapPanel({ state, onClose }: { state: ReturnType<typeof useGameState>; onClose: () => void }) {
-  const discovered = CITIES.filter((c) => state.discoveredCities.includes(c.id));
-
-  return (
-    <div className="pointer-events-auto absolute top-10 right-4 w-80 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl max-h-[calc(100vh-5rem)] overflow-y-auto">
-      <div className="px-3 py-2 border-b border-amber-900/40 flex justify-between items-center">
-        <span className="text-amber-200 text-xs font-bold">Oppdagede byer</span>
-        <button onClick={onClose} aria-label="Lukk" className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
-      </div>
-      <div className="p-2 space-y-1">
-        {discovered.length === 0 ? (
-          <div className="text-amber-200/40 text-xs py-2 text-center">Ingen byer oppdaget ennå</div>
-        ) : (
-          discovered.map((city) => (
-            <div key={city.id} className="bg-amber-900/20 rounded px-2 py-1.5">
-              <div className="flex justify-between items-center">
-                <span className="text-amber-100 text-xs font-bold">{city.name}</span>
-                <span className="text-xs" style={{ color: FACTION_COLORS[city.faction] }}>{city.faction}</span>
-              </div>
-              <div className="flex gap-3 mt-0.5">
-                <div className="text-xs">
-                  <span className="text-green-400/60">Prod: </span>
-                  <span className="text-green-400">{city.produces.map((id) => ITEMS.find((i) => i.id === id)?.name).join(", ")}</span>
+            <div className="flex items-center justify-between gap-6">
+              {/* ── Left: Ship Status ── */}
+              <div className="flex items-center gap-4 min-w-0">
+                {/* Ship icon (CSS) */}
+                <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-[var(--border-brass)] to-[var(--gold-dim)] flex items-center justify-center shrink-0 shadow-inner">
+                  <span className="text-lg leading-none" role="img" aria-label="skip">
+                    ⛵
+                  </span>
                 </div>
-                <div className="text-xs">
-                  <span className="text-red-400/60">Vil ha: </span>
-                  <span className="text-red-400">{city.demands.map((id) => ITEMS.find((i) => i.id === id)?.name).join(", ")}</span>
+
+                <div className="flex flex-col gap-1.5 min-w-0">
+                  <Tooltip text="Skipets helse. Repareres i havn.">
+                    <ProgressBar
+                      value={state.shipHp}
+                      max={state.shipMaxHp}
+                      label="HP"
+                      invertThresholds
+                      size="sm"
+                    />
+                  </Tooltip>
+                  <Tooltip text="Lastekapasitet. Tyngre varer tar mer plass.">
+                    <ProgressBar
+                      value={cargoWeight}
+                      max={state.cargoCapacity}
+                      label="Last"
+                      size="sm"
+                    />
+                  </Tooltip>
                 </div>
+
+                {state.stormActive && (
+                  <span className="animate-storm text-xs font-bold font-display tracking-wider uppercase ml-1">
+                    Storm!
+                  </span>
+                )}
               </div>
-              {/* Show best profit opportunity */}
-              <BestDealHint city={city} cargo={state.cargo} />
+
+              {/* ── Center: Navigation Buttons ── */}
+              <div className="flex items-center gap-1.5">
+                <HudButton
+                  label="Last"
+                  icon="📦"
+                  active={showPanel === "cargo"}
+                  onClick={() => togglePanel("cargo")}
+                  badge={state.cargo.length > 0 ? state.cargo.length : undefined}
+                />
+                <HudButton
+                  label="Byer"
+                  icon="🏘️"
+                  active={showPanel === "cities"}
+                  onClick={() => togglePanel("cities")}
+                  badge={state.discoveredCities.length > 0 ? `${state.discoveredCities.length}/${CITIES.length}` : undefined}
+                />
+                <HudButton
+                  label="Logg"
+                  icon="📜"
+                  active={showPanel === "log"}
+                  onClick={() => togglePanel("log")}
+                />
+                {state.contracts.length > 0 && (
+                  <HudButton
+                    label="Kontrakter"
+                    icon="📋"
+                    active={showPanel === "contracts"}
+                    onClick={() => togglePanel("contracts")}
+                    badge={state.contracts.length}
+                  />
+                )}
+              </div>
+
+              {/* ── Right: Currency ── */}
+              <div className="flex items-center gap-2 shrink-0">
+                <Tooltip text="Valutaen din. Tjen mer ved handel!">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-full bg-gradient-to-br from-[var(--gold)] to-[var(--gold-dim)] flex items-center justify-center shadow-md">
+                      <span className="text-[var(--border-wood)] text-xs font-bold font-display">D</span>
+                    </div>
+                    <span className="text-[var(--gold-light)] font-mono text-lg font-semibold tabular-nums">
+                      {state.dukater}
+                    </span>
+                  </div>
+                </Tooltip>
+              </div>
             </div>
-          ))
-        )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Controls hint ── */}
+      <div className="pointer-events-none absolute bottom-20 left-4 text-[var(--text-secondary)] opacity-40 text-xs font-body">
+        Klikk: Seil &middot; WASD: Panorer &middot; Mellomrom: Sentrer &middot; Scroll: Zoom
       </div>
     </div>
   );
 }
 
-/** Show what profit the player would make selling current cargo here */
-function BestDealHint({ city, cargo }: { city: typeof CITIES[number]; cargo: ReturnType<typeof useGameState>["cargo"] }) {
-  if (cargo.length === 0) return null;
-
-  let bestProfit = 0;
-  let bestItem = "";
-  for (const c of cargo) {
-    const item = ITEMS.find((i) => i.id === c.itemId);
-    if (!item) continue;
-    const { sell } = getCityPrice(city, item);
-    const profit = sell * c.quantity;
-    if (profit > bestProfit) {
-      bestProfit = profit;
-      bestItem = item.name;
-    }
-  }
-
-  if (bestProfit > 0) {
-    return (
-      <div className="text-xs text-amber-200/50 mt-0.5">
-        Selg {bestItem} her: ~{bestProfit}d
-      </div>
-    );
-  }
-  return null;
-}
-
-/** #11: Trade log panel */
-function TradeLogPanel({ state, onClose }: { state: ReturnType<typeof useGameState>; onClose: () => void }) {
+/** HUD bottom bar button */
+function HudButton({
+  label,
+  icon,
+  active,
+  onClick,
+  badge,
+}: {
+  label: string;
+  icon: string;
+  active: boolean;
+  onClick: () => void;
+  badge?: number | string;
+}) {
   return (
-    <div className="pointer-events-auto absolute top-10 right-4 w-72 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl max-h-[calc(100vh-5rem)] overflow-y-auto">
-      <div className="px-3 py-2 border-b border-amber-900/40 flex justify-between items-center">
-        <span className="text-amber-200 text-xs font-bold">Handelslogg</span>
-        <button onClick={onClose} aria-label="Lukk" className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
-      </div>
-      <div className="p-2">
-        {state.tradeLog.length === 0 ? (
-          <div className="text-amber-200/40 text-xs py-2 text-center">Ingen handler ennå</div>
-        ) : (
-          [...state.tradeLog].reverse().map((entry) => (
-            <div key={entry.id} className="flex justify-between text-xs text-amber-100 py-0.5 border-b border-amber-900/10">
-              <span>
-                <span className={entry.type === "buy" ? "text-red-400" : "text-green-400"}>
-                  {entry.type === "buy" ? "Kjøpt" : "Solgt"}
-                </span>{" "}
-                {entry.quantity}x {entry.itemName}
-              </span>
-              <span className="text-amber-200/60">
-                {entry.price * entry.quantity}d @ {entry.cityName}
-              </span>
-            </div>
-          ))
+    <Tooltip text={label}>
+      <button
+        onClick={onClick}
+        className={`
+          relative flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-lg transition-all duration-150
+          ${
+            active
+              ? "bg-[var(--gold-dim)]/20 border border-[var(--border-brass)]/60 shadow-inner"
+              : "hover:bg-white/5 border border-transparent"
+          }
+        `}
+      >
+        <span className="text-lg leading-none">{icon}</span>
+        <span
+          className={`text-[10px] font-medium tracking-wide ${
+            active ? "text-[var(--gold-light)]" : "text-[var(--text-secondary)]"
+          }`}
+        >
+          {label}
+        </span>
+        {badge !== undefined && (
+          <span className="absolute -top-1 -right-1 bg-[var(--gold-dim)] text-[var(--text-primary)] text-[9px] font-bold rounded-full min-w-4 h-4 flex items-center justify-center px-1">
+            {badge}
+          </span>
         )}
-      </div>
-    </div>
-  );
-}
-
-/** #13: Active contracts panel */
-function ContractsPanel({ state, onClose }: { state: ReturnType<typeof useGameState>; onClose: () => void }) {
-  return (
-    <div className="pointer-events-auto absolute top-10 right-4 w-72 bg-gray-900/95 border border-amber-900/60 rounded-lg overflow-hidden font-mono text-sm shadow-2xl">
-      <div className="px-3 py-2 border-b border-amber-900/40 flex justify-between items-center">
-        <span className="text-amber-200 text-xs font-bold">Kontrakter</span>
-        <button onClick={onClose} aria-label="Lukk" className="text-amber-200/50 hover:text-amber-200 text-xs">&times;</button>
-      </div>
-      <div className="p-2">
-        {state.contracts.length === 0 ? (
-          <div className="text-amber-200/40 text-xs py-2 text-center">Ingen aktive kontrakter</div>
-        ) : (
-          state.contracts.map((c) => {
-            const remaining = Math.max(0, Math.round((c.expiresAt - state.gameTime) / 1000));
-            return (
-              <div key={c.id} className="bg-amber-900/20 rounded px-2 py-1.5 mb-1">
-                <div className="text-xs text-amber-100">
-                  Lever <span className="text-amber-200 font-bold">{c.quantity}x {c.itemName}</span> til {c.targetCityName}
-                </div>
-                <div className="flex justify-between text-xs mt-0.5">
-                  <span className="text-amber-200/50">{c.delivered}/{c.quantity} levert</span>
-                  <span className="text-green-400">+{c.reward}d</span>
-                  <span className="text-amber-200/40">{remaining}s igjen</span>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-    </div>
+      </button>
+    </Tooltip>
   );
 }

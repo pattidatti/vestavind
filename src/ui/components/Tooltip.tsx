@@ -18,9 +18,16 @@ export function Tooltip({ text, children }: TooltipProps) {
     >
       {children}
       {visible && (
-        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-3 py-1.5 bg-gray-900/95 border border-amber-900/60 rounded text-amber-200/90 text-xs font-mono whitespace-nowrap z-[100] animate-fade-in pointer-events-none">
+        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-3 py-1.5 game-panel rounded-md text-[var(--text-primary)] text-xs font-body whitespace-nowrap z-[100] animate-fade-in pointer-events-none">
           {text}
-          <div className="absolute top-full left-1/2 -translate-x-1/2 w-0 h-0 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-gray-900/95" />
+          <div
+            className="absolute top-full left-1/2 -translate-x-1/2 w-0 h-0"
+            style={{
+              borderLeft: "5px solid transparent",
+              borderRight: "5px solid transparent",
+              borderTop: "5px solid rgba(15, 10, 5, 0.92)",
+            }}
+          />
         </div>
       )}
     </div>

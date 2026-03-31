@@ -145,7 +145,7 @@ export function HUD() {
 
       {/* Controls hint */}
       <div className="pointer-events-auto absolute bottom-4 left-4 text-amber-200/50 font-mono text-xs">
-        WASD/Piltaster: Seil | Scroll: Zoom | Klikk by: Handl
+        Klikk: Seil | WASD: Panorer kart | Mellomrom: Sentrer skip | Scroll: Zoom
       </div>
     </div>
   );

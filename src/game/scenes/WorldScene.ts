@@ -22,6 +22,7 @@ import {
   getCityPrice,
 } from "../GameState";
 import { ITEMS } from "../data/items";
+import { findPath, smoothPath, findNearestWater } from "../systems/Pathfinding";
 
 const TERRAIN_TEXTURES: Record<TerrainType, string> = {
   0: "deep_water",
@@ -75,6 +76,19 @@ export class WorldScene extends Phaser.Scene {
 
   // #15: Storm visual overlay
   private stormOverlay!: Phaser.GameObjects.Rectangle;
+
+  // Click-to-move navigation
+  private navPath: { x: number; y: number }[] = [];
+  private navIndex: number = 0;
+  private isNavigating: boolean = false;
+  private pathGraphics!: Phaser.GameObjects.Graphics;
+  private destinationMarker!: Phaser.GameObjects.Sprite;
+  private navTargetCity: string | null = null; // City to open trade at on arrival
+  private pathDashOffset: number = 0; // Animated dash offset
+
+  // Paradox-style camera panning
+  private isPanningCamera: boolean = false;
+  private spaceKey!: Phaser.Input.Keyboard.Key;
 
   constructor() {
     super({ key: "WorldScene" });
@@ -151,8 +165,7 @@ export class WorldScene extends Phaser.Scene {
     // Reveal starting area
     this.revealFog();
 
-    // Camera follows ship
-    this.cameras.main.startFollow(this.ship, true, 0.1, 0.1);
+    // Camera — start centered on ship, no auto-follow (Paradox-style)
     this.cameras.main.setZoom(2);
     this.cameras.main.setBounds(
       0,
@@ -160,16 +173,18 @@ export class WorldScene extends Phaser.Scene {
       MAP_WIDTH * TILE_SIZE,
       MAP_HEIGHT * TILE_SIZE
     );
+    this.cameras.main.centerOn(this.ship.x, this.ship.y);
 
-    // Camera zoom with mouse wheel
+    // Camera zoom with mouse wheel (zoom toward pointer)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.input.on("wheel", (_pointer: any, _gos: any, _dx: number, dy: number) => {
-      const zoom = this.cameras.main.zoom;
-      const newZoom = Phaser.Math.Clamp(zoom - dy * 0.001, 0.5, 5);
-      this.cameras.main.setZoom(newZoom);
+      const cam = this.cameras.main;
+      const oldZoom = cam.zoom;
+      const newZoom = Phaser.Math.Clamp(oldZoom - dy * 0.001, 0.5, 5);
+      cam.setZoom(newZoom);
     });
 
-    // Input
+    // Input — WASD/arrows for camera panning
     this.cursors = this.input.keyboard!.createCursorKeys();
     this.wasd = {
       W: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.W),
@@ -177,6 +192,47 @@ export class WorldScene extends Phaser.Scene {
       S: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.S),
       D: this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.D),
     };
+    this.spaceKey = this.input.keyboard!.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+
+    // Path visualization graphics
+    this.pathGraphics = this.add.graphics();
+    this.pathGraphics.setDepth(9);
+
+    // Destination marker
+    this.destinationMarker = this.add.sprite(0, 0, "destination_marker");
+    this.destinationMarker.setDepth(9);
+    this.destinationMarker.setVisible(false);
+    this.destinationMarker.setAlpha(0.7);
+
+    // Click-to-move handler
+    this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+      // Only left-click, and ignore if pointer is over an interactive game object
+      if (pointer.button !== 0) return;
+
+      const worldPoint = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      const tileX = Math.floor(worldPoint.x / TILE_SIZE);
+      const tileY = Math.floor(worldPoint.y / TILE_SIZE);
+
+      // Check if clicking a city sprite — let city handler deal with it
+      for (const city of CITIES) {
+        const citySprite = this.citySprites.get(city.id);
+        if (!citySprite) continue;
+        const dist = Phaser.Math.Distance.Between(worldPoint.x, worldPoint.y, citySprite.x, citySprite.y);
+        if (dist < TILE_SIZE * 1.5) {
+          // City is close to ship → open trade directly
+          const shipDist = Phaser.Math.Distance.Between(this.ship.x, this.ship.y, citySprite.x, citySprite.y);
+          if (shipDist < TILE_SIZE * 4) {
+            this.onCityClick(city);
+            return;
+          }
+          // City is far → navigate to it
+          this.navigateToCity(city);
+          return;
+        }
+      }
+
+      this.navigateToTile(tileX, tileY);
+    });
 
     // Wind indicator (HUD, fixed to camera)
     this.windIndicator = this.add
@@ -414,8 +470,11 @@ export class WorldScene extends Phaser.Scene {
       this.playSound("sfx_storm");
     }
 
-    // Handle ship movement
-    this.handleMovement(delta);
+    // Handle camera panning (WASD/arrows/edge-scroll)
+    this.handleCameraPan(delta);
+
+    // Handle ship navigation (click-to-move path following)
+    this.handleNavigation(delta);
 
     // Update fog (#3: now cached)
     this.revealFog();
@@ -500,30 +559,228 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  private handleMovement(delta: number) {
-    const gameState = getState();
-    const speed = gameState.shipSpeed;
-    let dx = 0;
-    let dy = 0;
+  /** Paradox-style camera panning with WASD/arrows and edge-scroll */
+  private handleCameraPan(delta: number) {
+    const cam = this.cameras.main;
+    const panSpeed = 400 / cam.zoom; // Faster when zoomed out
+    let panX = 0;
+    let panY = 0;
 
-    if (this.cursors.left.isDown || this.wasd.A.isDown) dx -= 1;
-    if (this.cursors.right.isDown || this.wasd.D.isDown) dx += 1;
-    if (this.cursors.up.isDown || this.wasd.W.isDown) dy -= 1;
-    if (this.cursors.down.isDown || this.wasd.S.isDown) dy += 1;
+    // WASD / arrow keys
+    if (this.cursors.left.isDown || this.wasd.A.isDown) panX -= 1;
+    if (this.cursors.right.isDown || this.wasd.D.isDown) panX += 1;
+    if (this.cursors.up.isDown || this.wasd.W.isDown) panY -= 1;
+    if (this.cursors.down.isDown || this.wasd.S.isDown) panY += 1;
 
-    if (dx === 0 && dy === 0) {
-      this.wakeEmitter.emitting = false;
-      return;
+    // Edge-scroll: pan when mouse is within 20px of screen edge
+    const pointer = this.input.activePointer;
+    const edgeSize = 20;
+    const w = this.scale.width;
+    const h = this.scale.height;
+    if (pointer.x < edgeSize) panX -= 1;
+    if (pointer.x > w - edgeSize) panX += 1;
+    if (pointer.y < edgeSize) panY -= 1;
+    if (pointer.y > h - edgeSize) panY += 1;
+
+    if (panX !== 0 || panY !== 0) {
+      this.isPanningCamera = true;
+      // Stop following ship when panning manually
+      cam.stopFollow();
+      cam.scrollX += panX * panSpeed * (delta / 1000);
+      cam.scrollY += panY * panSpeed * (delta / 1000);
     }
+
+    // Spacebar: center camera on ship
+    if (Phaser.Input.Keyboard.JustDown(this.spaceKey)) {
+      this.isPanningCamera = false;
+      cam.pan(this.ship.x, this.ship.y, 300, "Sine.easeInOut");
+    }
+  }
+
+  /** Navigate ship to a tile coordinate using A* pathfinding */
+  private navigateToTile(tileX: number, tileY: number) {
+    const shipTileX = Math.floor(this.ship.x / TILE_SIZE);
+    const shipTileY = Math.floor(this.ship.y / TILE_SIZE);
+
+    // If clicking on land, find nearest water
+    let targetX = tileX;
+    let targetY = tileY;
+    if (
+      tileX < 0 || tileX >= MAP_WIDTH || tileY < 0 || tileY >= MAP_HEIGHT ||
+      (this.mapData[tileY]?.[tileX] !== 0 && this.mapData[tileY]?.[tileX] !== 1)
+    ) {
+      const nearest = findNearestWater(this.mapData, tileX, tileY, MAP_WIDTH, MAP_HEIGHT);
+      if (!nearest) return;
+      targetX = nearest.x;
+      targetY = nearest.y;
+    }
+
+    const rawPath = findPath(
+      this.mapData, shipTileX, shipTileY, targetX, targetY, MAP_WIDTH, MAP_HEIGHT
+    );
+    if (!rawPath || rawPath.length === 0) return;
+
+    // Smooth path to remove unnecessary waypoints
+    const simplified = smoothPath(this.mapData, rawPath, MAP_WIDTH, MAP_HEIGHT);
+
+    // Convert tile coords to pixel coords (center of tile)
+    this.navPath = simplified.map(p => ({
+      x: p.x * TILE_SIZE + TILE_SIZE / 2,
+      y: p.y * TILE_SIZE + TILE_SIZE / 2,
+    }));
+    this.navIndex = 0;
+    this.isNavigating = true;
+    this.navTargetCity = null;
+
+    // Show destination marker
+    const dest = this.navPath[this.navPath.length - 1];
+    this.destinationMarker.setPosition(dest.x, dest.y);
+    this.destinationMarker.setVisible(true);
+    this.destinationMarker.setScale(1);
+    this.destinationMarker.setAlpha(0.7);
+
+    // Pulse animation on destination marker
+    this.tweens.killTweensOf(this.destinationMarker);
+    this.tweens.add({
+      targets: this.destinationMarker,
+      scaleX: 1.5,
+      scaleY: 1.5,
+      alpha: 0.3,
+      duration: 1000,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
+
+    this.drawPath();
 
     // #20: Tutorial — started moving
     if (!this.tutorialShown && this.tutorialStep === 0) {
       this.tutorialStep = 1;
       this.showTutorialStep();
     }
+  }
 
-    // Calculate ship angle
-    this.shipAngle = Math.atan2(dy, dx);
+  /** Navigate to a city — sail there and open trade on arrival */
+  private navigateToCity(city: CityData) {
+    const citySprite = this.citySprites.get(city.id);
+    if (!citySprite) return;
+
+    const tileX = Math.floor(citySprite.x / TILE_SIZE);
+    const tileY = Math.floor(citySprite.y / TILE_SIZE);
+
+    // Find nearest water to the city
+    const waterTile = findNearestWater(this.mapData, tileX, tileY, MAP_WIDTH, MAP_HEIGHT);
+    if (!waterTile) return;
+
+    this.navigateToTile(waterTile.x, waterTile.y);
+    this.navTargetCity = city.id;
+  }
+
+  /** Stop navigation and clear visuals */
+  private stopNavigation() {
+    this.isNavigating = false;
+    this.navPath = [];
+    this.navIndex = 0;
+    this.navTargetCity = null;
+    this.pathGraphics.clear();
+    this.destinationMarker.setVisible(false);
+    this.tweens.killTweensOf(this.destinationMarker);
+    this.wakeEmitter.emitting = false;
+  }
+
+  /** Draw dotted path line from ship to destination */
+  private drawPath() {
+    this.pathGraphics.clear();
+    if (this.navPath.length === 0 || !this.isNavigating) return;
+
+    const dashLen = 6;
+    const gapLen = 4;
+    const totalLen = dashLen + gapLen;
+
+    this.pathGraphics.lineStyle(1.5, 0xaaddff, 0.45);
+
+    // Start from current ship position
+    const points: { x: number; y: number }[] = [
+      { x: this.ship.x, y: this.ship.y },
+      ...this.navPath.slice(this.navIndex),
+    ];
+
+    for (let i = 0; i < points.length - 1; i++) {
+      const ax = points[i].x;
+      const ay = points[i].y;
+      const bx = points[i + 1].x;
+      const by = points[i + 1].y;
+      const segDist = Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2);
+      const dx = (bx - ax) / segDist;
+      const dy = (by - ay) / segDist;
+
+      let traveled = -this.pathDashOffset % totalLen;
+      while (traveled < segDist) {
+        const start = Math.max(0, traveled);
+        const end = Math.min(segDist, traveled + dashLen);
+        if (end > start && start < segDist) {
+          this.pathGraphics.beginPath();
+          this.pathGraphics.moveTo(ax + dx * start, ay + dy * start);
+          this.pathGraphics.lineTo(ax + dx * end, ay + dy * end);
+          this.pathGraphics.strokePath();
+        }
+        traveled += totalLen;
+      }
+    }
+  }
+
+  /** Handle ship navigation along the path */
+  private handleNavigation(delta: number) {
+    if (!this.isNavigating || this.navPath.length === 0) {
+      this.wakeEmitter.emitting = false;
+      return;
+    }
+
+    const gameState = getState();
+    const speed = gameState.shipSpeed;
+    const target = this.navPath[this.navIndex];
+
+    // Calculate direction to next waypoint
+    const dx = target.x - this.ship.x;
+    const dy = target.y - this.ship.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist < 4) {
+      // Reached waypoint — advance to next
+      this.navIndex++;
+      if (this.navIndex >= this.navPath.length) {
+        // Arrived at destination
+        this.stopNavigation();
+
+        // Open trade if navigating to a city
+        if (this.navTargetCity) {
+          const city = CITIES.find(c => c.id === this.navTargetCity);
+          if (city) {
+            this.onCityClick(city);
+          }
+          this.navTargetCity = null;
+        }
+        return;
+      }
+      return;
+    }
+
+    // Calculate target angle
+    const targetAngle = Math.atan2(dy, dx);
+
+    // Smooth rotation — lerp toward target angle
+    const turnSpeed = 4.0; // radians per second
+    let angleDiff = targetAngle - this.shipAngle;
+    // Normalize to [-PI, PI]
+    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+    const maxTurn = turnSpeed * (delta / 1000);
+    if (Math.abs(angleDiff) < maxTurn) {
+      this.shipAngle = targetAngle;
+    } else {
+      this.shipAngle += Math.sign(angleDiff) * maxTurn;
+    }
 
     // Ship tilt: lean into the wind
     const windAngleDiff = this.windSystem.direction - this.shipAngle;
@@ -533,10 +790,9 @@ export class WorldScene extends Phaser.Scene {
     // Apply wind effect
     let windMultiplier = this.windSystem.getSpeedMultiplier(this.shipAngle);
 
-    // #15: Storm increases wind effect (both positive and negative)
+    // #15: Storm increases wind effect
     if (gameState.stormActive) {
       windMultiplier *= (1 + gameState.stormIntensity * 0.5);
-      // Storm can cause random damage
       if (Math.random() < 0.001 * gameState.stormIntensity) {
         applyCollisionDamage(1);
       }
@@ -544,44 +800,51 @@ export class WorldScene extends Phaser.Scene {
 
     const effectiveSpeed = speed * windMultiplier;
 
-    // Normalize diagonal movement
-    const len = Math.sqrt(dx * dx + dy * dy);
-    dx /= len;
-    dy /= len;
+    // Move ship along current heading (not directly toward waypoint — allows for turning)
+    const moveX = Math.cos(this.shipAngle) * effectiveSpeed * (delta / 1000);
+    const moveY = Math.sin(this.shipAngle) * effectiveSpeed * (delta / 1000);
+    const newX = this.ship.x + moveX;
+    const newY = this.ship.y + moveY;
 
-    // Calculate new position
-    const newX = this.ship.x + dx * effectiveSpeed * (delta / 1000);
-    const newY = this.ship.y + dy * effectiveSpeed * (delta / 1000);
-
-    // Collision check — can only move on water tiles (0, 1)
+    // Collision check
     const tileX = Math.floor(newX / TILE_SIZE);
     const tileY = Math.floor(newY / TILE_SIZE);
 
     if (
-      tileX >= 0 &&
-      tileX < MAP_WIDTH &&
-      tileY >= 0 &&
-      tileY < MAP_HEIGHT
+      tileX >= 0 && tileX < MAP_WIDTH &&
+      tileY >= 0 && tileY < MAP_HEIGHT
     ) {
       const terrain = this.mapData[tileY][tileX];
       this.collisionCooldown = Math.max(0, this.collisionCooldown - delta);
 
       if (terrain === 0 || terrain === 1) {
         this.ship.setPosition(newX, newY);
-
-        // Wake trail
         this.wakeEmitter.emitting = true;
         this.wakeEmitter.setPosition(this.ship.x, this.ship.y);
       } else {
-        // #8: Collision damage + screen shake
+        // Hit land — stop navigation
         if (this.collisionCooldown <= 0) {
           this.cameras.main.shake(80, 0.003);
           this.collisionCooldown = 300;
           applyCollisionDamage(2);
           this.playSound("sfx_collision");
         }
-        this.wakeEmitter.emitting = false;
+        this.stopNavigation();
+        return;
       }
+    }
+
+    // Animate path dash offset for marching-ants effect
+    this.pathDashOffset += effectiveSpeed * (delta / 1000) * 0.5;
+    this.drawPath();
+
+    // If not manually panning, gently follow the ship
+    if (!this.isPanningCamera) {
+      const cam = this.cameras.main;
+      const targetCamX = this.ship.x - cam.width / (2 * cam.zoom);
+      const targetCamY = this.ship.y - cam.height / (2 * cam.zoom);
+      cam.scrollX += (targetCamX - cam.scrollX) * 0.05;
+      cam.scrollY += (targetCamY - cam.scrollY) * 0.05;
     }
   }
 
@@ -662,7 +925,7 @@ export class WorldScene extends Phaser.Scene {
   private showTutorialStep() {
     switch (this.tutorialStep) {
       case 0:
-        addNotification("Velkommen! Bruk WASD for å seile skipet ditt.", "info");
+        addNotification("Velkommen! Klikk på kartet for å seile skipet ditt.", "info");
         break;
       case 1:
         addNotification("Bra! Utforsk kartet og finn byer i tåken.", "info");

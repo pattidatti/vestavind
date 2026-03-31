@@ -236,5 +236,14 @@ export class BootScene extends Phaser.Scene {
     wakeGfx.fillCircle(2, 2, 2);
     wakeGfx.generateTexture("wake_particle", 4, 4);
     wakeGfx.destroy();
+
+    // Destination marker (ring/ripple for click-to-move target)
+    const destGfx = this.make.graphics({ x: 0, y: 0 });
+    destGfx.lineStyle(2, 0xaaddff, 0.8);
+    destGfx.strokeCircle(8, 8, 6);
+    destGfx.lineStyle(1, 0xaaddff, 0.4);
+    destGfx.strokeCircle(8, 8, 10);
+    destGfx.generateTexture("destination_marker", 20, 20);
+    destGfx.destroy();
   }
 }

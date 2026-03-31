@@ -1,62 +1,45 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useGameState } from "../hooks/useGameState";
 import { getCargoWeight } from "../../game/GameState";
 import { CITIES } from "../../game/data/cities";
 import { ITEMS } from "../../game/data/items";
 import { getCityPrice } from "../../game/GameState";
+import { FACTION_COLORS } from "../../game/data/factions";
 import { TradePanel } from "./TradePanel";
 import { Notifications } from "./Notifications";
 import { Tooltip } from "./Tooltip";
 
-function BarIndicator({
+function ProgressBar({
   value,
   max,
   label,
-  thresholds,
+  invertThresholds,
 }: {
   value: number;
   max: number;
   label: string;
-  thresholds?: { yellow: number; red: number };
+  invertThresholds?: boolean;
 }) {
   const pct = Math.min((value / max) * 100, 100);
-  const t = thresholds ?? { yellow: 60, red: 85 };
-  const color =
-    pct >= t.red ? "bg-red-500" : pct >= t.yellow ? "bg-yellow-500" : "bg-green-500";
-  const lowHp = thresholds && t.yellow > t.red && pct <= 25;
+  let color: string;
+  if (invertThresholds) {
+    color = pct <= 25 ? "bg-red-500" : pct <= 50 ? "bg-yellow-500" : "bg-green-500";
+  } else {
+    color = pct >= 85 ? "bg-red-500" : pct >= 60 ? "bg-yellow-500" : "bg-green-500";
+  }
+  const pulse = invertThresholds && pct <= 25;
 
   return (
     <div className="flex items-center gap-2">
       <span className="text-amber-200 whitespace-nowrap">{label}</span>
       <div className="relative w-20 h-2.5 bg-gray-700/80 rounded-full overflow-hidden">
         <div
-          className={`absolute inset-y-0 left-0 rounded-full transition-all duration-300 ${color} ${lowHp ? "animate-pulse-hp" : ""}`}
+          className={`absolute inset-y-0 left-0 rounded-full transition-all duration-300 ${color} ${pulse ? "animate-pulse-hp" : ""}`}
           style={{ width: `${pct}%` }}
         />
       </div>
       <span className="text-amber-200/70 text-xs tabular-nums">
         {value}/{max}
-      </span>
-    </div>
-  );
-}
-
-function HpBar({ hp, maxHp }: { hp: number; maxHp: number }) {
-  const pct = Math.min((hp / maxHp) * 100, 100);
-  const color =
-    pct <= 25 ? "bg-red-500" : pct <= 50 ? "bg-yellow-500" : "bg-green-500";
-
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-amber-200 whitespace-nowrap">HP</span>
-      <div className="relative w-20 h-2.5 bg-gray-700/80 rounded-full overflow-hidden">
-        <div
-          className={`absolute inset-y-0 left-0 rounded-full transition-all duration-300 ${color} ${pct <= 25 ? "animate-pulse-hp" : ""}`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <span className="text-amber-200/70 text-xs tabular-nums">
-        {hp}/{maxHp}
       </span>
     </div>
   );
@@ -69,6 +52,17 @@ export function HUD() {
     ? CITIES.find((c) => c.id === state.currentCity)
     : null;
   const [showPanel, setShowPanel] = useState<"cargo" | "cities" | "log" | "contracts" | null>(null);
+
+  const closePanel = useCallback(() => setShowPanel(null), []);
+
+  useEffect(() => {
+    if (!showPanel) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closePanel();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [showPanel, closePanel]);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-50">
@@ -83,16 +77,15 @@ export function HUD() {
               onClick={() => setShowPanel(showPanel === "cargo" ? null : "cargo")}
               className="cursor-pointer"
             >
-              <BarIndicator
+              <ProgressBar
                 value={cargoWeight}
                 max={state.cargoCapacity}
                 label="Last"
-                thresholds={{ yellow: 60, red: 85 }}
               />
             </button>
           </Tooltip>
           <Tooltip text="Skipets helse. Repareres i havn.">
-            <HpBar hp={state.shipHp} maxHp={state.shipMaxHp} />
+            <ProgressBar value={state.shipHp} max={state.shipMaxHp} label="HP" invertThresholds />
           </Tooltip>
           {state.stormActive && (
             <span className="text-red-400 text-xs animate-pulse-hp">STORM</span>
@@ -205,7 +198,7 @@ function CityMapPanel({ state, onClose }: { state: ReturnType<typeof useGameStat
             <div key={city.id} className="bg-amber-900/20 rounded px-2 py-1.5">
               <div className="flex justify-between items-center">
                 <span className="text-amber-100 text-xs font-bold">{city.name}</span>
-                <span className="text-xs" style={{ color: FACTION_COLORS_MAP[city.faction] }}>{city.faction}</span>
+                <span className="text-xs" style={{ color: FACTION_COLORS[city.faction] }}>{city.faction}</span>
               </div>
               <div className="flex gap-3 mt-0.5">
                 <div className="text-xs">
@@ -227,15 +220,8 @@ function CityMapPanel({ state, onClose }: { state: ReturnType<typeof useGameStat
   );
 }
 
-const FACTION_COLORS_MAP: Record<string, string> = {
-  nordlys: "#7ec8e3",
-  gullkysten: "#e4b45a",
-  stormvokterne: "#a78bfa",
-  jernflåten: "#ef4444",
-};
-
 /** Show what profit the player would make selling current cargo here */
-function BestDealHint({ city, cargo }: { city: typeof CITIES[number]; cargo: typeof CITIES extends never ? never : ReturnType<typeof useGameState>["cargo"] }) {
+function BestDealHint({ city, cargo }: { city: typeof CITIES[number]; cargo: ReturnType<typeof useGameState>["cargo"] }) {
   if (cargo.length === 0) return null;
 
   let bestProfit = 0;

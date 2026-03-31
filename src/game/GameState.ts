@@ -1,6 +1,10 @@
 import type { CityData } from "./data/cities";
 import { ITEMS } from "./data/items";
 import type { ItemData } from "./data/items";
+import { TILE_SIZE } from "./config";
+
+const SPAWN_TILE_X = 97;
+const SPAWN_TILE_Y = 36;
 
 export interface Cargo {
   itemId: string;
@@ -128,8 +132,8 @@ const INITIAL_STATE: GameState = {
   shipMaxHp: 100,
   discoveredCities: [],
   currentCity: null,
-  playerX: 97 * 16,
-  playerY: 36 * 16,
+  playerX: SPAWN_TILE_X * TILE_SIZE,
+  playerY: SPAWN_TILE_Y * TILE_SIZE,
   notifications: [],
   floatingTexts: [],
   tradeLog: [],
@@ -192,12 +196,10 @@ export function addCargo(itemId: string, quantity: number): boolean {
   if (currentWeight + addWeight > state.cargoCapacity) return false;
 
   const existing = state.cargo.find((c) => c.itemId === itemId);
-  if (existing) {
-    existing.quantity += quantity;
-  } else {
-    state.cargo.push({ itemId, quantity });
-  }
-  notifyListeners();
+  const newCargo = existing
+    ? state.cargo.map((c) => c.itemId === itemId ? { ...c, quantity: c.quantity + quantity } : c)
+    : [...state.cargo, { itemId, quantity }];
+  setState({ cargo: newCargo });
   return true;
 }
 
@@ -205,11 +207,11 @@ export function removeCargo(itemId: string, quantity: number): boolean {
   const existing = state.cargo.find((c) => c.itemId === itemId);
   if (!existing || existing.quantity < quantity) return false;
 
-  existing.quantity -= quantity;
-  if (existing.quantity <= 0) {
-    state.cargo = state.cargo.filter((c) => c.itemId !== itemId);
-  }
-  notifyListeners();
+  const newQty = existing.quantity - quantity;
+  const newCargo = newQty <= 0
+    ? state.cargo.filter((c) => c.itemId !== itemId)
+    : state.cargo.map((c) => c.itemId === itemId ? { ...c, quantity: newQty } : c);
+  setState({ cargo: newCargo });
   return true;
 }
 
@@ -268,8 +270,8 @@ export function applyCollisionDamage(amount: number) {
     // Reset HP and teleport to start
     setState({
       shipHp: Math.round(state.shipMaxHp * 0.25),
-      playerX: 97 * 16,
-      playerY: 36 * 16,
+      playerX: SPAWN_TILE_X * TILE_SIZE,
+      playerY: SPAWN_TILE_Y * TILE_SIZE,
       dukater: Math.max(0, state.dukater - 50),
     });
   }
@@ -327,7 +329,7 @@ export function addFactionReputation(faction: string, amount: number) {
   setState({
     factionReputation: {
       ...state.factionReputation,
-      [faction]: Math.min(100, current + amount),
+      [faction]: Math.max(-100, Math.min(100, current + amount)),
     },
   });
 }

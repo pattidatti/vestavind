@@ -382,7 +382,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onCityClick(city: CityData) {
-    const citySprite = this.citySprites.get(city.id)!;
+    const citySprite = this.citySprites.get(city.id);
+    if (!citySprite) return;
     const dist = Phaser.Math.Distance.Between(
       this.ship.x,
       this.ship.y,

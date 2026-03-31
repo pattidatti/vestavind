@@ -19,20 +19,7 @@ import {
 } from "../../game/GameState";
 import { useGameState } from "../hooks/useGameState";
 import { Tooltip } from "./Tooltip";
-
-const FACTION_COLORS: Record<string, string> = {
-  nordlys: "#7ec8e3",
-  gullkysten: "#e4b45a",
-  stormvokterne: "#a78bfa",
-  jernflåten: "#ef4444",
-};
-
-const FACTION_NAMES: Record<string, string> = {
-  nordlys: "Nordlysalliansen",
-  gullkysten: "Gullkysten",
-  stormvokterne: "Stormvokterne",
-  jernflåten: "Jernflåten",
-};
+import { FACTION_COLORS, FACTION_NAMES } from "../../game/data/factions";
 
 type Tab = "handel" | "verft";
 
